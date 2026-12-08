@@ -1,0 +1,8 @@
+title = "Session Pet secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake token in the Claude reader redaction test (not a real key)"
+paths = ['''^test/claude\.test\.js$''']
