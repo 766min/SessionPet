@@ -38,7 +38,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .path code { font: 11px Consolas, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sw { display: flex; gap: 4px; margin-top: 2px; }
 .sw i { width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(74, 48, 48, .25); }
-.pick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.pick { display: grid; grid-template-columns: repeat(5, 34px); gap: 4px; margin-top: 4px; } /* 9 animals: two even rows */
 .pick button { width: 34px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: #f3e7d6; cursor: pointer; display: grid; place-items: center; }
 .pick button i { width: 26px; height: 32px; background: 0 0 / 130px 32px no-repeat; image-rendering: pixelated; opacity: .55; }
 .pick button:hover { background: #ead9c4; }

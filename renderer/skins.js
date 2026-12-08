@@ -88,6 +88,41 @@
         choco: { label: '초코', W: '#b8896a', S: '#9c7052', P: '#b8896a', p: '#8a6046', E: '#f2b0a8' },
       },
     },
+    // quokka: coat P with a light face W, dark round inner ears E and a big smile; sways and claps while working.
+    // pattern flower = a flower on one ear
+    quokka: {
+      name: '쿼카', emoji: '🦘',
+      palettes: {
+        classic: { label: '쿼카', W: '#efdcc4', S: '#dcc3a4', P: '#a98262', p: '#8a6649', E: '#7a5a42' },
+        sand: { label: '모래', W: '#f7ead6', S: '#ead4b6', P: '#d0ad84', p: '#b08c64', E: '#9c7a56' },
+        cocoa: { label: '코코아', W: '#e8d0b4', S: '#d4b896', P: '#7f5c45', p: '#634633', E: '#4e3626' },
+        flower: { label: '꽃쿼카', W: '#efdcc4', S: '#dcc3a4', P: '#a98262', p: '#8a6649', E: '#7a5a42', pattern: 'flower' },
+      },
+    },
+    // capybara: one calm coat W (S shade), small ears P, a big blunt muzzle p; nods and chews slowly.
+    // Capybaras come in one color, so the skins are things on its head: yuzu, a hot-spring towel, a bird friend
+    capybara: {
+      name: '카피바라', emoji: '🦫',
+      palettes: {
+        plain: { label: '카피바라', W: '#c4936a', S: '#ab7b54', P: '#9c6c48', p: '#a87650' },
+        yuzu: { label: '유자', W: '#c4936a', S: '#ab7b54', P: '#9c6c48', p: '#a87650', pattern: 'yuzu' },
+        onsen: { label: '온천', W: '#c4936a', S: '#ab7b54', P: '#9c6c48', p: '#a87650', pattern: 'towel' },
+        bird: { label: '새친구', W: '#c4936a', S: '#ab7b54', P: '#9c6c48', p: '#a87650', pattern: 'bird' },
+        cocoa: { label: '진갈색', W: '#9a6c4a', S: '#825a3c', P: '#74502f', p: '#86603f' },
+      },
+    },
+    // squirrel: colored hood P over the head and back, white face and belly, a big bushy tail behind;
+    // looks around and flicks its tail while working, an acorn in its paws.
+    // pattern: stripe = Korean chipmunk stripes, tuft = ear tufts, flying = dark rings round big eyes
+    squirrel: {
+      name: '다람쥐', emoji: '🐿️',
+      palettes: {
+        chipmunk: { label: '다람쥐', W: '#fff4e2', S: '#f0dcc0', P: '#d98f4e', p: '#6e4630', E: '#f2b0a0', pattern: 'stripe' },
+        red: { label: '붉은다람쥐', W: '#fff2e0', S: '#f1dbc2', P: '#d8743a', p: '#b25a28', E: '#f2b0a0', pattern: 'tuft' },
+        gray: { label: '청설모', W: '#ece6e8', S: '#d8d0d4', P: '#5e5560', p: '#433c46', E: '#d8a8b0', pattern: 'tuft' },
+        flying: { label: '하늘다람쥐', W: '#ffffff', S: '#ece8e4', P: '#c9b8a6', p: '#8f7d6a', E: '#f2b8b0', pattern: 'flying' },
+      },
+    },
   };
   // Base colors every palette starts from (apricot cat = the base itself).
   const BASE = { W: '#fff6ea', S: '#f3dfca', P: '#f4a27c', p: '#d9805c' };

@@ -1,9 +1,10 @@
-// Pixel pets on a 26 x 32 grid: cat, hamster, chick, dog, monkey, rabbit (which tool wears which: skins.js).
-// Same round mochi body for all, so they look like one set.
-// Idle: sits still with closed eyes. Working: each animal has its own motion (MOTIONS below):
+// Pixel pets on a 26 x 32 grid: cat, hamster, chick, dog, monkey, rabbit, quokka, capybara, squirrel
+// (which tool wears which: skins.js). Same round mochi body for all, so they look like one set.
+// Idle: sits still with closed eyes. Working: each animal has its own motion (motions() below):
 // the cat runs in place and glares (approved design), the monkey runs with its arms up ("우끼끼"),
 // the rabbit hops in place, the hamster nibbles a sunflower seed, the chick flaps and hops,
-// the dog stands panting and wags its tail.
+// the dog stands panting and wags its tail, the quokka sways and claps with a big smile,
+// the capybara nods and chews slowly, the squirrel looks around and flicks its tail.
 (function () {
   const GW = 26, GH = 32, HEAD = 5;
   const q = new URLSearchParams(location.search);
@@ -15,7 +16,8 @@
     D: '#6fb6ee', d: '#cfe8fb', H: '#ffffff', u: 'rgba(150,125,115,0.85)', U: 'rgba(150,125,115,0.5)',
     O: '#f39a3a', o: '#d6782a', G: '#6cc46a', g: '#3f9a4a', Z: '#5b4a3e', z: '#efe2c6',
     T: '#ff7f96', t: '#e0566f',
-    A: '#fffaf0', a: '#d9cdb8'                  // eggshell and its edge
+    A: '#fffaf0', a: '#d9cdb8',                 // eggshell, towel
+    N: '#c98a4e', n: '#7a5232'                  // acorn nut and cap
   };
   // skin colors come from the one shared table in skins.js
   const PALETTES = Object.fromEntries(Object.entries(window.Skins.ANIMALS).map(([a, v]) => [a, v.palettes]));
@@ -92,6 +94,23 @@
     const rabEar = (x, y, inner) => rabEars.some(([ex, ey]) => inner
       ? ((x - ex) / 0.8) ** 2 + ((y - ey - 0.6) / 2.7) ** 2 <= 1
       : ((x - ex) / 1.9) ** 2 + ((y - ey) / 3.9) ** 2 <= 1);
+    // quokka: round ears on top; capybara: tiny ears; squirrel: small pointed ears
+    const qEars = [[5.4, top + 0.6], [2 * cx - 5.4, top + 0.6]];
+    const cEars = [[4.6, top + 1.2], [2 * cx - 4.6, top + 1.2]];
+    const sEarL = [[4.2, top + 1.8], [5.6, top - 3.2], [8.6, top + 0.4]];
+    const sEarR = sEarL.map(([x, y]) => [2 * cx - x, y]);
+    const sInL = shrink(sEarL, 0.4), sInR = shrink(sEarR, 0.4);
+    // squirrel tail: a thick curve behind the right side that curls up over the head; tail moves its tip
+    const sTail = [];
+    if (ANIMAL === 'squirrel') for (let t = 0; t <= 1.0001; t += 0.05) {
+      const u = 1 - t;
+      sTail.push([u * u * 19 + 2 * u * t * 25.5 + t * t * (21.5 + tail * 0.8), u * u * 21 + 2 * u * t * 15 + t * t * 3.2, 1.4 + 1.3 * t]);
+    }
+    const sTailAt = (x, y) => {
+      let best = Infinity;
+      for (const [tx, ty, r] of sTail) best = Math.min(best, Math.hypot(x - tx, y - ty) / r);
+      return best <= 1 ? (best < 0.45 ? 'tail1' : 'tail0') : '';
+    };
     // chick eggshell: half a shell over the top of the head with a zigzag edge
     const shellAt = (x, y) => ((x - cx) / 7.8) ** 2 + ((y - (top + 1.2)) / 4.4) ** 2 <= 1
       && y < top + 2.4 + (Math.floor(x) % 2 ? 1 : 0);
@@ -114,6 +133,12 @@
       else if (ANIMAL === 'chick' && wingAt(X, Y)) kind[y][x] = 'wing';
       else if (ANIMAL === 'cat') { const t = tailAt(X, Y); if (t >= 0) kind[y][x] = 'tail' + (Math.floor(t * 6) % 2); }
       else if (ANIMAL === 'monkey' && tailAt(X, Y) >= 0) kind[y][x] = 'tail0';
+      else if (ANIMAL === 'quokka' && qEars.some(([ex, ey]) => inCircle(X, Y, ex, ey, 2.3)))
+        kind[y][x] = qEars.some(([ex, ey]) => inCircle(X, Y, ex, ey + 0.3, 1.2)) ? 'earIn' : 'earR';
+      else if (ANIMAL === 'capybara' && cEars.some(([ex, ey]) => inCircle(X, Y, ex, ey, 1.6))) kind[y][x] = 'earR';
+      else if (ANIMAL === 'squirrel' && (inTri(X, Y, ...sEarL) || inTri(X, Y, ...sEarR)))
+        kind[y][x] = inTri(X, Y, ...sInL) || inTri(X, Y, ...sInR) ? 'earIn' : 'earR';
+      else if (ANIMAL === 'squirrel') kind[y][x] = sTailAt(X, Y);
     }
     const filled = (x, y) => y >= 0 && y < H && x >= 0 && x < GW && kind[y][x] !== '';
     const isTail = (x, y) => filled(x, y) && kind[y][x].startsWith('tail');
@@ -186,6 +211,22 @@
         const hood = ((X - cx) / (rx * 1.05)) ** 2 + ((Y - (top - 0.5)) / (ry * 1.0)) ** 2 < 1;
         const mask = ((X - cx) / 6.2) ** 2 + ((Y - (cy + 1.4)) / 4.6) ** 2 < 1;
         g[y][x] = hood && !mask ? (shade ? 'p' : 'P') : (shade ? 'S' : 'W');
+      } else if (ANIMAL === 'squirrel') {
+        // hood like the hamster; chipmunks add a dark crown stripe and dark-light bands down the sides
+        const hood = ((X - cx) / (rx * 1.05)) ** 2 + ((Y - (top - 0.5)) / (ry * 1.0)) ** 2 < 1;
+        const mask = ((X - cx) / 6.4) ** 2 + ((Y - (cy + 1.6)) / 4.8) ** 2 < 1;
+        const coat = hood && !mask;
+        const band = C.pattern === 'stripe' && Y > top + 3 && Y < cy + 4 && (x === 2 || x === 21 ? 'p' : x === 3 || x === 20 ? 'W' : '');
+        const crown = C.pattern === 'stripe' && (x === 11 || x === 12) && Y < top + 3.6;
+        g[y][x] = crown ? 'p' : band || (coat ? (shade ? 'p' : 'P') : (shade ? 'S' : 'W'));
+      } else if (ANIMAL === 'quokka') {
+        // brown coat with a light face around the eyes and the smile
+        const face = ((X - cx) / 7.4) ** 2 + ((Y - (cy + 1.6)) / 5.2) ** 2 < 1;
+        g[y][x] = face ? (shade ? 'S' : 'W') : (shade ? 'p' : 'P');
+      } else if (ANIMAL === 'capybara') {
+        // one calm coat and a big blunt muzzle
+        const muzzle = Math.abs((X - cx) / 4.2) ** 2.6 + Math.abs((Y - (cy + 3)) / 3.2) ** 2.6 < 1;
+        g[y][x] = muzzle ? 'p' : (shade ? 'S' : 'W');
       } else if (ANIMAL === 'chick' && C.pattern === 'quail') {
         // quail chick: brown crown stripes and a stripe behind each eye
         const crown = ((x === 11 || x === 12) && Y < top + 3.6) || ((x === 7 || x === 16) && Y < top + 2.6);
@@ -317,6 +358,63 @@
         put([[11, 16], [10, 17], [12, 17], [10, 18], [12, 18], [11, 19]], 'k');
         put([[11, 17], [11, 18]], 'w');
       }
+    } else if (ANIMAL === 'quokka') {
+      // the happiest animal: a dark nose and a big smile, "^^" eyes and an open grin while working,
+      // little paws that clap in front of the chest on every other frame
+      put([[4, 16], [5, 16], [17, 16], [18, 16]], 'B');
+      put([[10, 15], [11, 15], [12, 15], [11, 16]], 'k');
+      if (!working) {
+        put([[6, 14], [7, 14], [8, 14], [14, 14], [15, 14], [16, 14]], 'k');
+        put([[8, 17], [9, 18], [10, 18], [12, 18], [13, 18], [14, 17]], 'k');
+      } else {
+        put([[6, 14], [7, 13], [8, 14], [14, 14], [15, 13], [16, 14]], 'k');
+        put([[8, 17], [9, 17], [10, 17], [11, 17], [12, 17], [13, 17], [14, 17], [8, 18], [14, 18], [9, 19], [10, 19], [11, 19], [12, 19], [13, 19]], 'k');
+        put([[9, 18], [10, 18], [11, 18], [12, 18], [13, 18]], 'T');
+        const clap = f % 2 === 1, py = clap ? 20 : 19;
+        (clap ? [9, 12] : [4, 17]).forEach((x) => {
+          put([[x, py], [x + 1, py], [x, py + 1], [x + 1, py + 1]], 'P');
+          put([[x - 1, py], [x - 1, py + 1], [x + 2, py], [x + 2, py + 1], [x, py - 1], [x + 1, py - 1], [x, py + 2], [x + 1, py + 2]], 'K');
+        });
+      }
+    } else if (ANIMAL === 'capybara') {
+      // small eyes high on the sides, heavy lids while working: calm, never in a hurry; chews slowly
+      put([[4, 15], [5, 15], [18, 15], [19, 15]], 'B');
+      put([[9, 16], [13, 16]], 'k');                                  // nostrils
+      if (!working) {
+        put([[5, 13], [6, 13], [7, 13], [16, 13], [17, 13], [18, 13]], 'k');
+        put([[10, 19], [11, 19], [12, 19]], 'k');
+      } else {
+        put([[5, 12], [6, 12], [7, 12], [16, 12], [17, 12], [18, 12]], 'p');  // lids
+        put([[6, 13], [7, 13], [6, 14], [7, 14], [16, 13], [17, 13], [16, 14], [17, 14]], 'k');
+        put([[6, 14], [16, 14]], 'w');
+        put(f % 2 ? [[10, 19], [11, 19], [12, 19]] : [[10, 19], [11, 20], [12, 19]], 'k');
+      }
+    } else if (ANIMAL === 'squirrel') {
+      put([[4, 16], [5, 16], [17, 16], [18, 16]], 'B');
+      // flying squirrel: dark rings round the eyes; chipmunk: a dark stripe over each eye
+      if (C.pattern === 'flying') put([[5, 12], [6, 12], [7, 12], [8, 12], [5, 13], [8, 13], [5, 14], [8, 14], [5, 15], [6, 15], [7, 15], [8, 15],
+        [14, 12], [15, 12], [16, 12], [17, 12], [14, 13], [17, 13], [14, 14], [17, 14], [14, 15], [15, 15], [16, 15], [17, 15]], 'p');
+      if (C.pattern === 'stripe') put([[3, 12], [4, 12], [5, 12], [6, 12], [7, 12], [15, 12], [16, 12], [17, 12], [18, 12], [19, 12]], 'p');
+      if (C.pattern === 'tuft') {                                      // dark tufts on the ear tips
+        const t = Math.round(top) - oy;
+        put([[5, t - 4], [5, t - 5], [6, t - 5], [17, t - 4], [17, t - 5], [16, t - 5]], 'p');
+      }
+      put([[11, 15]], 'E');                                            // nose
+      if (!working) {
+        put([[6, 14], [7, 14], [8, 14], [14, 14], [15, 14], [16, 14]], 'k');
+        put([[11, 16], [10, 17], [12, 17]], 'k');
+      } else {
+        // looks left, ahead, right, ahead; holds an acorn
+        const lx = f === 0 ? -1 : f === 2 ? 1 : 0;
+        put([[6 + lx, 13], [7 + lx, 13], [6 + lx, 14], [7 + lx, 14], [15 + lx, 13], [16 + lx, 13], [15 + lx, 14], [16 + lx, 14]], 'k');
+        put([[6 + lx, 13], [15 + lx, 13]], 'w');
+        put([[11, 16], [10, 17], [12, 17]], 'k');
+        put([[10, 19], [11, 19], [12, 19], [10, 20], [11, 20], [12, 20], [11, 21]], 'N');
+        put([[9, 18], [10, 18], [11, 18], [12, 18], [13, 18]], 'n');
+        put([[11, 17]], 'n');
+        put([[8, 19], [9, 19], [13, 19], [14, 19]], 'E');               // paws
+        put([[9, 20], [13, 20], [10, 21], [12, 21], [11, 22]], 'K');
+      }
     } else {
       put([[4, 16], [5, 16], [17, 16], [18, 16]], 'B');
       if (!working) {
@@ -343,6 +441,38 @@
       put([...heart(4), ...heart(14)], f % 2 ? 'T' : 'R');
       put([[5, 12], [15, 12]], 'w');                                   // shine
     }
+    // things worn on the head (drawn after the hearts so waiting never wipes them), outlined in K
+    const sticker = (cells) => {
+      const own = new Set(cells.map(([x, y]) => `${x},${y}`));
+      cells.forEach(([x, y, c]) => put([[x, y]], c));
+      cells.forEach(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+        const X = x + dx, row = g[y + dy + oy];
+        if (!own.has(`${X},${y + dy}`) && row && row[X] === '') row[X] = 'K';
+      }));
+    };
+    const ht = Math.round(top) - oy;
+    if (ANIMAL === 'quokka' && C.pattern === 'flower') {
+      sticker([[6, ht - 2, 'O'], [6, ht - 3, 'T'], [5, ht - 2, 'T'], [7, ht - 2, 'T'], [6, ht - 1, 'T']]);
+    } else if (ANIMAL === 'capybara' && C.pattern === 'yuzu') {
+      // a round yuzu balanced on top, with a leaf
+      const yz = [];
+      for (let y = ht - 5; y <= ht; y++) for (let x = 9; x <= 14; x++) {
+        if (inCircle(x + 0.5, y + 0.5, cx, ht - 1.9, 2.5)) yz.push([x, y, x + y > 10 + ht ? 'o' : 'O']);
+      }
+      sticker([...yz, [12, ht - 6, 'g'], [13, ht - 6, 'G'], [13, ht - 7, 'G']]);
+      put([[10, ht - 3]], 'w');
+    } else if (ANIMAL === 'capybara' && C.pattern === 'towel') {
+      // a folded hot-spring towel, steam rising on alternate frames
+      const towel = [];
+      for (let x = 7; x <= 16; x++) towel.push([x, ht - 2, 'A'], [x, ht - 1, x % 3 === 0 ? 'a' : 'A']);
+      sticker(towel);
+      put(f % 2 ? [[4, ht - 3], [5, ht - 4], [4, ht - 5]] : [[19, ht - 3], [18, ht - 4], [19, ht - 5]], 'u');
+    } else if (ANIMAL === 'capybara' && C.pattern === 'bird') {
+      // a little blue bird friend sitting on the head, flapping while the capybara works
+      sticker([[12, ht - 3, 'D'], [13, ht - 3, 'k'], [14, ht - 3, 'O'], [9, ht - 2, 'D'], [10, ht - 2, 'D'], [11, ht - 2, 'D'],
+        [12, ht - 2, 'D'], [13, ht - 2, 'D'], [10, ht - 1, 'D'], [11, ht - 1, 'D'], [12, ht - 1, 'D'],
+        ...(working && f % 2 ? [[10, ht - 3, 'd'], [10, ht - 4, 'd']] : [[10, ht - 2, 'd'], [11, ht - 2, 'd']])]);
+    }
     // monkey "우끼끼": arms go up above the head, left, both, right, both
     if (ANIMAL === 'monkey' && working) {
       const ys = Math.round(cy) + 1, yt = Math.round(top) - 2;
@@ -359,7 +489,8 @@
     return g;
   }
 
-  function frame(opts, hop, dust) {
+  // dx shifts the pet sideways (the quokka sways); the shadow stays put
+  function frame(opts, hop, dust, dx = 0) {
     const cv = document.createElement('canvas');
     cv.width = GW; cv.height = GH;
     const ctx = cv.getContext('2d');
@@ -371,7 +502,7 @@
     for (let y = 0; y < g.length; y++) for (let x = 0; x < GW; x++) {
       const c = g[y][x]; if (!c) continue;
       ctx.fillStyle = C[c];
-      ctx.fillRect(x, y + HEAD - hop - 1, 1, 1);
+      ctx.fillRect(x + dx, y + HEAD - hop - 1, 1, 1);
     }
     (dust || []).forEach(([x, y, c]) => { ctx.fillStyle = C[c]; ctx.fillRect(x, GH - 1 - y, 1, 1); });
     return cv;
@@ -417,6 +548,27 @@
       [frame({ ...W, legs: [2, 1], squash: 0.25, tail: 0, f: 1 }, -1), 100],
       [frame({ ...W, legs: [1, 1], tail: 1.6, f: 2 }, 0), 100],
       [frame({ ...W, legs: [1, 2], squash: 0.25, tail: 0, f: 3 }, -1), 100],
+    ],
+    // quokka: sways side to side with a big grin and claps its paws together on every other beat
+    quokka: [
+      [frame({ ...W, f: 0 }, 0, null, -1), 160],
+      [frame({ ...W, squash: 0.2, f: 1 }, 0), 160],
+      [frame({ ...W, f: 2 }, 0, null, 1), 160],
+      [frame({ ...W, squash: 0.2, f: 3 }, 0), 160],
+    ],
+    // capybara: a slow nod while chewing, never in a hurry
+    capybara: [
+      [frame({ ...W, f: 0 }, 0), 300],
+      [frame({ ...W, squash: 0.2, f: 1 }, -1), 300],
+      [frame({ ...W, f: 2 }, 0), 300],
+      [frame({ ...W, squash: 0.2, f: 3 }, -1), 300],
+    ],
+    // squirrel: looks left, hops, looks right, hops; the tail flicks to each side
+    squirrel: [
+      [frame({ ...W, tail: -1, f: 0 }, 0), 220],
+      [frame({ ...W, legs: [2, 2], squash: -0.2, tail: 0, f: 1 }, 1), 120],
+      [frame({ ...W, tail: 1, f: 2 }, 0), 220],
+      [frame({ ...W, legs: [1, 1], squash: 0.3, tail: 0, f: 3 }, 0, [...DL.slice(0, 2), ...DR.slice(0, 2)]), 120],
     ],
   }; };
   const pick = (face) => { const m = motions(face); return m[ANIMAL] || m.run; };

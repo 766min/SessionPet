@@ -1,5 +1,5 @@
 // Pixel basket on a 32 x 28 grid: holds resting sessions.
-// draw(canvas, { peek: [{ kind: 'cat'|'hamster'|'chick'|'dog'|'monkey'|'rabbit', W, P }], count, zzz, scale })
+// draw(canvas, { peek: [{ kind: 'cat'|'hamster'|'chick'|'dog'|'monkey'|'rabbit'|'quokka'|'capybara'|'squirrel', W, P }], count, zzz, scale })
 (function () {
   const BW = 32, BH = 28;
   const C = {
@@ -61,8 +61,24 @@
           for (let y = top - 5; y < top; y++) { set(x0, y, 'K'); set(x0 + 1, y, col('P')); set(x0 + 2, y, y > top - 5 ? 'B' : col('P')); set(x0 + 3, y, 'K'); }
           set(x0 + 1, top - 6, 'K'); set(x0 + 2, top - 6, 'K');
         });
+      } else if (p.kind === 'quokka') {
+        // round ears with a coat cap, dark nose
+        [[L - 1, top - 1], [L, top - 2], [L + 1, top - 2], [L - 1, top]].forEach(([x, y]) => set(x, y, 'K')); set(L, top - 1, col('P'));
+        [[Rr + 1, top - 1], [Rr, top - 2], [Rr - 1, top - 2], [Rr + 1, top]].forEach(([x, y]) => set(x, y, 'K')); set(Rr, top - 1, col('P'));
+        for (let x = L + 1; x < Rr; x++) set(x, top, col('P'));
+        set(Math.round(cx) - 1, 13, 'k'); set(Math.round(cx), 13, 'k');
+      } else if (p.kind === 'capybara') {
+        // tiny ears, a blunt dark muzzle
+        set(L, top - 1, 'K'); set(L + 1, top - 1, 'K'); set(Rr, top - 1, 'K'); set(Rr - 1, top - 1, 'K');
+        set(L + 1, top, col('P')); set(Rr - 1, top, col('P'));
+        for (let x = Math.round(cx) - 2; x <= Math.round(cx) + 1; x++) set(x, 14, col('P'));
+      } else if (p.kind === 'squirrel') {
+        // small pointed ears and a coat hood over the forehead
+        set(L, top - 2, 'K'); set(L, top - 1, 'K'); set(L + 1, top - 1, col('P')); set(L + 2, top - 1, 'K');
+        set(Rr, top - 2, 'K'); set(Rr, top - 1, 'K'); set(Rr - 1, top - 1, col('P')); set(Rr - 2, top - 1, 'K');
+        for (let x = L + 1; x < Rr; x++) set(x, top, col('P'));
       } else {
-        // sprout
+        // chick: a sprout
         const m = Math.round(cx - 0.5);
         set(m, top - 1, 'g'); set(m, top - 2, 'g'); set(m - 1, top - 3, 'G'); set(m - 2, top - 3, 'G'); set(m + 1, top - 3, 'G'); set(m + 2, top - 3, 'G');
       }
