@@ -14,7 +14,8 @@
     E: '#f7b7b4', B: '#f9b0a8', k: '#2e1f1f', w: '#ffffff', R: '#e64b3c',
     D: '#6fb6ee', d: '#cfe8fb', H: '#ffffff', u: 'rgba(150,125,115,0.85)', U: 'rgba(150,125,115,0.5)',
     O: '#f39a3a', o: '#d6782a', G: '#6cc46a', g: '#3f9a4a', Z: '#5b4a3e', z: '#efe2c6',
-    T: '#ff7f96', t: '#e0566f'
+    T: '#ff7f96', t: '#e0566f',
+    A: '#fffaf0', a: '#d9cdb8'                  // eggshell and its edge
   };
   // skin colors come from the one shared table in skins.js
   const PALETTES = Object.fromEntries(Object.entries(window.Skins.ANIMALS).map(([a, v]) => [a, v.palettes]));
@@ -40,8 +41,8 @@
     const g = Array.from({ length: H }, () => Array(GW).fill(''));
     const rx = 10.2 + squash * 0.9, ry = 7.2 - squash * 0.8;
     const cx = 11.5, cy = 22 - ry, top = cy - ry;
-    // fluffy dogs: scalloped outline and a top-knot puff
-    const fluffy = ANIMAL === 'dog' && C.pattern === 'fluffy';
+    // fluffy dogs and chicks: scalloped outline and a top-knot puff
+    const fluffy = (ANIMAL === 'dog' || ANIMAL === 'chick') && C.pattern === 'fluffy';
     const wavy = (dx, dy, n, amp) => 1 + amp * Math.cos(Math.atan2(dy, dx) * n);
     const body = (x, y) => {
       const dx = (x - cx) / rx, dy = (y - cy) / ry;
@@ -91,11 +92,15 @@
     const rabEar = (x, y, inner) => rabEars.some(([ex, ey]) => inner
       ? ((x - ex) / 0.8) ** 2 + ((y - ey - 0.6) / 2.7) ** 2 <= 1
       : ((x - ex) / 1.9) ** 2 + ((y - ey) / 3.9) ** 2 <= 1);
+    // chick eggshell: half a shell over the top of the head with a zigzag edge
+    const shellAt = (x, y) => ((x - cx) / 7.8) ** 2 + ((y - (top + 1.2)) / 4.4) ** 2 <= 1
+      && y < top + 2.4 + (Math.floor(x) % 2 ? 1 : 0);
 
     const kind = Array.from({ length: H }, () => Array(GW).fill(''));
     for (let y = 0; y < H; y++) for (let x = 0; x < GW; x++) {
       const X = x + 0.5, Y = y + 0.5;
       if (ANIMAL === 'dog' && dogEar(X, Y)) kind[y][x] = 'earD';
+      else if (ANIMAL === 'chick' && C.pattern === 'shell' && shellAt(X, Y)) kind[y][x] = 'shell';
       // monkey ears sit over the sides of the head: a coat ring around a peach middle
       else if (ANIMAL === 'monkey' && (inCircle(X, Y, ...mEarL, 2.3) || inCircle(X, Y, ...mEarR, 2.3)))
         kind[y][x] = (inCircle(X, Y, ...mEarL, 1.3) || inCircle(X, Y, ...mEarR, 1.3)) ? 'earM' : 'earMo';
@@ -128,6 +133,7 @@
       else if (k === 'earB') g[y][x] = C.pattern === 'dutch' || C.pattern === 'spot' || (C.pattern === 'patch' && X < cx) ? 'P' : 'W';
       else if (k === 'earD') g[y][x] = C.pattern === 'spot' ? 'P' : 'p';
       else if (k === 'wing') g[y][x] = 'P';
+      else if (k === 'shell') g[y][x] = 'A';
       else if (ANIMAL === 'dog' && C.pattern === 'spot') {
         // dalmatian: white coat with round dark spots, kept off the eyes and mouth
         const spot = [[5, 1.8, 1.4], [16.8, 1.2, 1.6], [11.8, 0.4, 0.9], [2.6, 7.2, 1.2], [20.2, 6, 1.3], [5, 11.6, 1.1], [18.2, 11, 1.2], [14.8, 12.6, 0.9]]
@@ -180,13 +186,21 @@
         const hood = ((X - cx) / (rx * 1.05)) ** 2 + ((Y - (top - 0.5)) / (ry * 1.0)) ** 2 < 1;
         const mask = ((X - cx) / 6.2) ** 2 + ((Y - (cy + 1.4)) / 4.6) ** 2 < 1;
         g[y][x] = hood && !mask ? (shade ? 'p' : 'P') : (shade ? 'S' : 'W');
+      } else if (ANIMAL === 'chick' && C.pattern === 'quail') {
+        // quail chick: brown crown stripes and a stripe behind each eye
+        const crown = ((x === 11 || x === 12) && Y < top + 3.6) || ((x === 7 || x === 16) && Y < top + 2.6);
+        const eyeLine = y === Math.round(cy) - 1 && (x <= 4 || x >= 19);
+        g[y][x] = crown ? 'p' : eyeLine ? 'P' : (shade ? 'S' : 'W');
       } else {
         g[y][x] = shade ? 'S' : 'W';
       }
     }
     // wing outline separates the wing from the body
+    // (and the eggshell edge from the head)
     if (ANIMAL === 'chick') for (let y = 0; y < H; y++) for (let x = 0; x < GW; x++) {
-      if (kind[y][x] === 'wing' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => filled(x + dx, y + dy) && kind[y + dy][x + dx] === 'body')) g[y][x] = 'p';
+      const touchesBody = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => filled(x + dx, y + dy) && kind[y + dy][x + dx] === 'body');
+      if (kind[y][x] === 'wing' && touchesBody) g[y][x] = 'p';
+      else if (kind[y][x] === 'shell' && touchesBody) g[y][x] = 'a';
     }
     // monkey and dog ear outline separates the ear from the head
     if (ANIMAL === 'monkey' || ANIMAL === 'dog') for (let y = 0; y < H; y++) for (let x = 0; x < GW; x++) {
@@ -211,8 +225,12 @@
       const Y = y + oy;
       if (g[Y] && g[Y][x] !== undefined) g[Y][x] = c === 'k' && dark.has(g[Y][x]) ? 'Y' : c;
     });
-    // chick sprout on the head
-    if (ANIMAL === 'chick') {
+    // on the chick's head: a sprout, a red comb (white chick); the eggshell and the fluffy tuft are part of the shape
+    if (ANIMAL === 'chick' && C.pattern === 'comb') {
+      const t = Math.round(top) - oy;
+      put([[9, t - 1], [10, t - 1], [11, t - 1], [12, t - 1], [13, t - 1], [9, t - 2], [11, t - 2], [13, t - 2]], 'R');
+      put([[8, t - 1], [14, t - 1], [8, t - 2], [10, t - 2], [12, t - 2], [14, t - 2], [9, t - 3], [11, t - 3], [13, t - 3]], 'K');
+    } else if (ANIMAL === 'chick' && C.pattern !== 'shell' && C.pattern !== 'fluffy') {
       const t = Math.round(top) - oy;
       put([[11, t - 1], [11, t - 2]], 'g');
       put([[9, t - 3], [10, t - 3], [10, t - 4], [8, t - 4]], 'G');

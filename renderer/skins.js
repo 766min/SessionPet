@@ -36,16 +36,17 @@
         sapphire: { label: '사파이어', W: '#f8f9fc', S: '#e1e4ec', P: '#8a97b0', p: '#6b7890' },
       },
     },
-    // pastel "easter chicks": soft body colors that all go with the orange beak
+    // chick: the classic yellow, then patterns instead of odd colors.
+    // pattern: shell = half an eggshell on the head, fluffy = scalloped down with a tuft,
+    // quail = cream with brown crown and eye stripes, comb = white chick with a red comb
     chick: {
       name: '병아리', emoji: '🐥',
       palettes: {
         yellow: { label: '노랑', W: '#ffe680', S: '#f6cf4b', P: '#f2b93a', p: '#d99c22' },
-        butter: { label: '버터', W: '#fff3b8', S: '#f7e08a', P: '#f5cf62', p: '#dcb040' },
-        strawberry: { label: '딸기우유', W: '#ffd6de', S: '#f7b9c6', P: '#f39bb0', p: '#d97590' },
-        sky: { label: '하늘', W: '#d4ecff', S: '#b3d9f7', P: '#8cc2ee', p: '#6aa3d4' },
-        lavender: { label: '라벤더', W: '#e6dcff', S: '#cfc0f5', P: '#b39ce8', p: '#9479cc' },
-        cocoa: { label: '코코아', W: '#ecd1b0', S: '#d9b68e', P: '#b9875a', p: '#946640' },
+        shell: { label: '알껍데기', W: '#ffe680', S: '#f6cf4b', P: '#f2b93a', p: '#d99c22', pattern: 'shell' },
+        fluffy: { label: '솜털', W: '#fff0a0', S: '#f8d860', P: '#f5c842', p: '#dba52a', pattern: 'fluffy' },
+        quail: { label: '메추리', W: '#f7e6c0', S: '#e8cf9a', P: '#9a6a42', p: '#6e4a2e', pattern: 'quail' },
+        white: { label: '꼬꼬', W: '#ffffff', S: '#eceaf0', P: '#f4f2f6', p: '#cfcad6', pattern: 'comb' },
       },
     },
     // dog: coat P, white muzzle and chest W; tongue out while working.
