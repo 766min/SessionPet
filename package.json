@@ -1,0 +1,43 @@
+{
+  "name": "session-pet",
+  "productName": "Session Pet",
+  "version": "0.1.0-beta.1",
+  "description": "Tiny pixel pets on your desktop, one per LLM session (Claude Code, Codex, OpenBot).",
+  "author": "Session Pet contributors",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "test": "node --test",
+    "assets": "electron tools/assets.js && electron tools/icon.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.sessionpet",
+    "productName": "Session Pet",
+    "artifactName": "SessionPet-Setup-${version}.${ext}",
+    "directories": { "output": "dist" },
+    "files": [
+      "main.js", "preload.js", "home-preload.js",
+      "reader.js", "reader-codex.js", "reader-desktop.js", "reader-openbot.js", "session-policy.js",
+      "renderer/**", "assets/tray.png", "assets/icon.png", "assets/skins/*.png", "!assets/skins/*@4x.png", "assets/basket/*.png",
+      "package.json"
+    ],
+    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Session Pet",
+      "runAfterFinish": true
+    }
+  }
+}

@@ -1,0 +1,293 @@
+// Reads live Claude Code sessions from the local machine.
+// Source 1: ~/.claude/sessions/<pid>.json  -> one file per running Claude Code process,
+//           with status "busy" / "idle", title, folder and start time.
+// Source 2: ~/.claude/projects/<folder>/<sessionId>.jsonl -> the conversation log,
+//           read incrementally for the current step and the to-do list (progress).
+//
+// Output (also the contract a backend service can serve instead):
+// [{ id, tool, title, project, cwd, state: 'working'|'idle', since, startedAt,
+//    activity, prompt, progress: { done, total, current } | null }]
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { RECENT_HISTORY_MS } = require('./session-policy');
+
+const HOME = path.join(os.homedir(), '.claude');
+const SESS_DIR = path.join(HOME, 'sessions');
+const PROJ_DIR = path.join(HOME, 'projects');
+const TAIL_LIMIT = 512 * 1024; // first read of a big log: only the last 512 KB
+
+const logs = new Map(); // sessionId -> transcript cache
+
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+function findLog(sessionId, cwd) {
+  const guess = path.join(PROJ_DIR, cwd.replace(/[^A-Za-z0-9]/g, '-'), sessionId + '.jsonl');
+  if (fs.existsSync(guess)) return guess;
+  try {
+    for (const d of fs.readdirSync(PROJ_DIR)) {
+      const f = path.join(PROJ_DIR, d, sessionId + '.jsonl');
+      if (fs.existsSync(f)) return f;
+    }
+  } catch {}
+  return null;
+}
+
+const short = (s, n = 60) => {
+  s = String(s || '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+};
+
+// Each step gets a kind so the bubble can show what sort of work it is:
+// 생각 / 읽기 / 수정 / 명령 / 검색 / 웹 / 서버 / MCP / 메모리 / 도우미 / 할 일 / 스킬 / 답변
+const MEMORY_RE = /memor|remember|forget|recall/i;
+function describeTool(name, input = {}) {
+  const file = (p) => (p ? path.basename(String(p)) : '');
+  const isMemFile = (p) => /(?:^|[\\/])MEMORY\.md$|[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/]memory[\\/]/i.test(String(p || ''));
+  switch (name) {
+    case 'Edit': case 'MultiEdit': case 'Write': case 'NotebookEdit': {
+      const f = input.file_path || input.notebook_path;
+      return { kind: isMemFile(f) ? '메모리' : '수정', text: `${file(f)} 수정` };
+    }
+    case 'Read': return { kind: isMemFile(input.file_path) ? '메모리' : '읽기', text: `${file(input.file_path)} 읽기` };
+    case 'Bash': case 'PowerShell': {
+      const cmd = String(input.command || '');
+      const client = /^\s*(ssh|scp|curl(?:\.exe)?|wget(?:\.exe)?|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh\s+api|kubectl)\b/i.exec(cmd);
+      if (client) {
+        const url = cmd.match(/https?:\/\/[^\s"'<>|;]+/i)?.[0];
+        const host = URL.parse(url || '')?.host;
+        return { kind: '서버', text: host ? `${short(host, 44)} 접속` : `${client[1]} 실행` };
+      }
+      return { kind: '명령', text: input.description ? short(input.description, 44) : short(cmd, 44) };
+    }
+    case 'Grep': case 'Glob': return { kind: '검색', text: `코드에서 찾기: ${short(input.pattern, 30)}` };
+    case 'WebFetch': {
+      let host = ''; try { host = new URL(input.url).host; } catch {}
+      return { kind: '웹', text: host ? `${host} 접속` : '웹 페이지 읽기' };
+    }
+    case 'WebSearch': return { kind: '웹', text: `웹 검색: ${short(input.query, 30)}` };
+    case 'Agent': case 'Task': return { kind: '도우미', text: short(input.description || '하위 작업 맡김', 40) };
+    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': case 'TaskList': return { kind: '할 일', text: '할 일 목록 정리' };
+    case 'Skill': return { kind: '스킬', text: `${short(input.skill || input.name, 30)} 스킬 사용` };
+    default: {
+      const m = name.match(/^mcp__(.+?)__(.+)$/);
+      if (m) {
+        const tool = m[2].replace(/_/g, ' ');
+        return { kind: MEMORY_RE.test(m[2]) ? '메모리' : 'MCP', text: `${m[1].replace(/_/g, ' ')} · ${tool}` };
+      }
+      return { kind: MEMORY_RE.test(name) ? '메모리' : '도구', text: `${name} 사용` };
+    }
+  }
+}
+
+// a new request clears the step history of the previous one
+function setPrompt(st, text) {
+  const p = short(text, 320);
+  if (!p || p === st.prompt) return;
+  st.prompt = p; st.steps = []; st.note = null; st.cur = { kind: '생각', text: '요청 읽고 생각하는 중' };
+  st.pendingTools.clear();
+}
+function addStep(st, step) {
+  st.cur = step;
+  st.steps = st.steps || [];
+  const last = st.steps[st.steps.length - 1];
+  if (!last || last.text !== step.text || last.kind !== step.kind) st.steps.push(step);
+  if (st.steps.length > 4) st.steps.shift();
+}
+function apply(st, o) {
+  if (!o.isSidechain && (o.type === 'user' || o.type === 'assistant')) {
+    st.cwd ||= o.cwd;
+    st.entrypoint ||= o.entrypoint;
+    st.lastActivity = Math.max(st.lastActivity || 0, Date.parse(o.timestamp) || 0);
+  }
+  const message = o.message;
+  if (o.type === 'user' && !o.isMeta && !o.isCompactSummary && !o.isSidechain) {
+    const content = typeof message?.content === 'string' ? [{ type: 'text', text: message.content }] : message?.content;
+    if (Array.isArray(content) && !content.some((c) => c.type === 'tool_result') &&
+        content.some((c) => c.type === 'text' && c.text?.trim() && !/^\s*</.test(c.text))) {
+      st.tokenMessages = new Map();
+    }
+  }
+  if (st.tokenMessages && o.type === 'assistant' && !o.isSidechain && message?.id && message.usage && message.model !== '<synthetic>') {
+    const { input_tokens: fresh, cache_creation_input_tokens: written = 0, cache_read_input_tokens: cached = 0,
+      output_tokens: output } = message.usage;
+    if ([fresh, written, cached, output].every(Number.isSafeInteger)) {
+      // Claude can log several content blocks for a single assistant message.
+      st.tokenMessages.set(message.id, { input: fresh + written + cached, cached, output });
+    }
+  }
+  if (o.type === 'custom-title' && o.customTitle) st.title = o.customTitle;
+  else if (o.type === 'summary' && o.summary && !st.title) st.title = o.summary;
+  else if (o.type === 'last-prompt' && o.lastPrompt) setPrompt(st, o.lastPrompt);
+  if (!o.message || !Array.isArray(o.message.content)) {
+    if (o.type === 'user' && typeof o.message?.content === 'string' && !o.isMeta) setPrompt(st, o.message.content);
+    return;
+  }
+  for (const c of o.message.content) {
+    if (o.type === 'assistant' && c.type === 'tool_use') {
+      const step = describeTool(c.name, c.input);
+      if (c.id) st.pendingTools.set(c.id, step);
+      addStep(st, step);
+      if (c.name === 'TodoWrite' && Array.isArray(c.input?.todos)) {
+        st.todos = c.input.todos.map((t) => ({ text: t.activeForm || t.content, status: t.status }));
+      } else if (c.name === 'TaskCreate') {
+        st.pendingCreates.set(c.id, { text: c.input?.activeForm || c.input?.subject, status: 'pending' });
+      } else if (c.name === 'TaskUpdate' && c.input?.taskId) {
+        const t = st.tasks.get(String(c.input.taskId));
+        if (t && c.input.status) t.status = c.input.status;
+        if (t && c.input.status === 'deleted') st.tasks.delete(String(c.input.taskId));
+      }
+    } else if (o.type === 'assistant' && c.type === 'text' && c.text?.trim()) {
+      st.note = short(c.text, 240); // Claude's own words about what it is doing
+      st.cur = { kind: '답변', text: '답변 쓰는 중' };
+    } else if (o.type === 'assistant' && (c.type === 'thinking' || c.type === 'redacted_thinking')) {
+      st.cur = { kind: '생각', text: '생각하는 중' };
+    } else if (o.type === 'user' && c.type === 'tool_result') {
+      st.pendingTools.delete(c.tool_use_id);
+      st.cur = { kind: '생각', text: '결과 보고 생각하는 중' };
+      if (!st.pendingCreates.has(c.tool_use_id)) continue;
+      const text = typeof c.content === 'string' ? c.content : JSON.stringify(c.content);
+      const id = (text.match(/#?(\d+)/) || [])[1] || String(st.tasks.size + 1);
+      st.tasks.set(id, st.pendingCreates.get(c.tool_use_id));
+      st.pendingCreates.delete(c.tool_use_id);
+    } else if (o.type === 'user' && c.type === 'text' && !o.isMeta && !/^<(command|local-command|system)/.test(c.text)) {
+      setPrompt(st, c.text);
+    }
+  }
+}
+
+function readLog(sessionId, cwd, candidateFile) {
+  let st = logs.get(sessionId);
+  if (!st) {
+    const file = candidateFile || findLog(sessionId, cwd);
+    if (!file) return null;
+    st = { file, offset: 0, rest: '', todos: null, tasks: new Map(), pendingCreates: new Map(), pendingTools: new Map() };
+    try { st.offset = Math.max(0, fs.statSync(file).size - TAIL_LIMIT); } catch {}
+    st.skipFirst = st.offset > 0;
+    logs.set(sessionId, st);
+  }
+  let size;
+  try { size = fs.statSync(st.file).size; } catch { return st; }
+  if (size < st.offset) { st.offset = 0; st.rest = ''; st.tokenMessages = null; }
+  if (size > st.offset) {
+    const fd = fs.openSync(st.file, 'r');
+    const buf = Buffer.alloc(size - st.offset);
+    fs.readSync(fd, buf, 0, buf.length, st.offset);
+    fs.closeSync(fd);
+    st.offset = size;
+    const lines = (st.rest + buf.toString('utf8')).split('\n');
+    st.rest = lines.pop();
+    if (st.skipFirst) { lines.shift(); st.skipFirst = false; }
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try { apply(st, JSON.parse(line)); } catch {}
+    }
+  }
+  return st;
+}
+
+function progressOf(st) {
+  const list = st.tasks.size ? [...st.tasks.values()] : st.todos;
+  if (!list || !list.length) return null;
+  const done = list.filter((t) => t.status === 'completed').length;
+  const cur = list.find((t) => t.status === 'in_progress');
+  return { done, total: list.length, current: cur ? short(cur.text, 50) : null };
+}
+
+function tokensOf(messages) {
+  // shortcut: if the last request starts before the initial log tail, wait for the next request.
+  if (!messages?.size) return null;
+  const total = { input: 0, cached: 0, output: 0 };
+  for (const usage of messages.values()) {
+    total.input += usage.input;
+    total.cached += usage.cached;
+    total.output += usage.output;
+  }
+  return total;
+}
+
+let historyScanAt = 0, history = [];
+
+function recentTranscripts(now) {
+  if (now - historyScanAt < 30_000) return history;
+  historyScanAt = now;
+  history = [];
+  let projects;
+  try { projects = fs.readdirSync(PROJ_DIR, { withFileTypes: true }); } catch { return history; }
+  for (const project of projects) {
+    if (!project.isDirectory()) continue;
+    const dir = path.join(PROJ_DIR, project.name);
+    let files;
+    try { files = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const file of files) {
+      if (!file.isFile() || !/^[\w-]+\.jsonl$/.test(file.name)) continue;
+      const full = path.join(dir, file.name);
+      try {
+        const { mtimeMs } = fs.statSync(full);
+        if (now - mtimeMs < RECENT_HISTORY_MS) history.push({ id: path.basename(file.name, '.jsonl'), full, mtimeMs });
+      } catch {}
+    }
+  }
+  return history;
+}
+
+function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
+  let files = [];
+  try { files = fs.readdirSync(SESS_DIR).filter((f) => /^\d+\.json$/.test(f)); } catch {}
+  const out = [], seen = new Set();
+  for (const f of files) {
+    let s;
+    try { s = JSON.parse(fs.readFileSync(path.join(SESS_DIR, f), 'utf8')); } catch { continue; }
+    if (!s.sessionId || !Number.isInteger(s.pid) || s.pid <= 0 || !alive(s.pid) || seen.has(s.sessionId)) continue;
+    seen.add(s.sessionId);
+    if (!includeOpenBot && s.entrypoint === 'openbot') continue;
+    const st = readLog(s.sessionId, s.cwd || '') || {};
+    const name = s.nameSource === 'user' ? s.name : null;
+    const working = s.status === 'busy';
+    const stamp = s.statusUpdatedAt || s.updatedAt || s.startedAt;
+    const stampMs = (typeof stamp === 'string' ? Number(stamp) || Date.parse(stamp) : stamp) || 0;
+    // Claude Desktop restarts the CLI process for old chats (on app start or when the chat is opened),
+    // which resets statusUpdatedAt to "now". An idle session's age is its last real message, not that restart.
+    const since = (!working && st.lastActivity ? st.lastActivity : stampMs) || st.lastActivity || Date.now();
+    const current = working ? ([...(st.pendingTools?.values() || [])].at(-1) || st.cur || { kind: '생각', text: '생각하는 중' }) : null;
+    out.push({
+      id: s.sessionId,
+      tool: s.entrypoint === 'openbot' ? 'openbot' : 'claude-code',
+      title: short(name || st.title || s.name || st.prompt || path.basename(s.cwd || ''), 40),
+      project: path.basename(s.cwd || ''),
+      cwd: s.cwd,
+      state: working ? 'working' : 'idle',
+      since,
+      lastActivity: Math.max(since, st.lastActivity || 0),
+      startedAt: s.startedAt,
+      activity: current?.text || null,
+      prompt: st.prompt || null,
+      note: st.note || null,
+      steps: working ? (st.steps || []).slice(-3) : [],
+      current,
+      progress: st.tasks || st.todos ? progressOf(st) : null,
+      tokens: tokensOf(st.tokenMessages),
+    });
+  }
+  if (includeHistory) {
+    for (const { id, full, mtimeMs } of recentTranscripts(Date.now())) {
+      if (seen.has(id)) continue;
+      let st;
+      try { st = readLog(id, '', full); } catch { continue; }
+      if (!st?.cwd || st.entrypoint === 'openbot') continue;
+      const since = st.lastActivity || mtimeMs;
+      out.push({ id, tool: 'claude-code', title: short(st.title || st.prompt || path.basename(st.cwd), 40),
+        project: path.basename(st.cwd), cwd: st.cwd, state: 'idle', since, lastActivity: since,
+        prompt: st.prompt || null, note: st.note || null, steps: [], progress: progressOf(st), tokens: tokensOf(st.tokenMessages) });
+      seen.add(id);
+    }
+  }
+  // working first, then most recently changed
+  return out.sort((a, b) => (a.state === b.state ? b.since - a.since : a.state === 'working' ? -1 : 1));
+}
+
+module.exports = { readSessions };
+
+if (require.main === module) console.log(JSON.stringify(readSessions({ includeOpenBot: process.argv.includes('--all') }), null, 2));

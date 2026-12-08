@@ -1,0 +1,79 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { partitionSessions, RECENT_HISTORY_MS } = require('./session-policy');
+
+test('reads active work from the transcript and keeps parallel tools active until they finish', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-reader-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const { readSessions } = require('./reader');
+  const claude = path.join(home, '.claude');
+  const project = path.join(claude, 'projects', 'work');
+  const log = path.join(project, 'example.jsonl');
+  fs.mkdirSync(project, { recursive: true });
+  fs.mkdirSync(path.join(claude, 'sessions'));
+  fs.writeFileSync(path.join(claude, 'sessions', `${process.pid}.json`), JSON.stringify({
+    pid: process.pid, sessionId: 'example', cwd: 'work', status: 'busy',
+  }));
+
+  const append = (type, ...content) => fs.appendFileSync(log, JSON.stringify({ type, message: { content } }) + '\n');
+  const tool = (id, name, input = {}) => ({ type: 'tool_use', id, name, input });
+  const result = (id) => ({ type: 'tool_result', tool_use_id: id, content: 'ok' });
+  const current = () => readSessions()[0].current;
+
+  append('assistant', { type: 'thinking' });
+  assert.equal(current().kind, '생각');
+  append('assistant', tool('memory', 'Read', { file_path: path.join(project, 'memory', 'notes.md') }),
+    tool('mcp', 'mcp__local_api__get_status'));
+  assert.deepEqual(current(), { kind: 'MCP', text: 'local api · get status' });
+  append('user', result('mcp'));
+  assert.deepEqual(current(), { kind: '메모리', text: 'notes.md 읽기' });
+  append('user', result('memory'));
+  assert.equal(current().kind, '생각');
+
+  append('assistant', tool('server', 'PowerShell', { command: 'Invoke-RestMethod https://example.test/jobs?token=private' }));
+  assert.deepEqual(current(), { kind: '서버', text: 'example.test 접속' });
+  append('user', result('server'));
+  append('assistant', tool('local', 'Bash', { command: 'echo https://example.test' }));
+  assert.equal(current().kind, '명령');
+
+  const usage = (id, input, cached, output) => fs.appendFileSync(log, JSON.stringify({ type: 'assistant', message: {
+    id, model: 'example-model', content: [], usage: {
+      input_tokens: input, cache_creation_input_tokens: 3, cache_read_input_tokens: cached, output_tokens: output,
+    },
+  } }) + '\n');
+  append('user', { type: 'text', text: 'Run tests' });
+  usage('a', 2, 12, 1);
+  usage('a', 2, 12, 2);
+  append('user', result('local'));
+  usage('b', 4, 0, 7);
+  assert.deepEqual(readSessions()[0].tokens, { input: 24, cached: 12, output: 9 });
+  append('user', { type: 'text', text: 'Run tests' });
+  assert.equal(readSessions()[0].tokens, null);
+
+  const timestamp = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+  const closed = (id, entrypoint) => fs.writeFileSync(path.join(project, id + '.jsonl'), JSON.stringify({
+    type: 'user', cwd: 'work', timestamp, entrypoint,
+    message: { content: 'Recent conversation' },
+  }) + '\n');
+  closed('closed-session', 'claude-vscode');
+  closed('managed-by-openbot', 'openbot');
+  const history = readSessions({ includeHistory: true });
+  assert.deepEqual(history.map((s) => s.id), ['example', 'closed-session']);
+  assert.equal(history[1].state, 'idle');
+  assert.equal(history[1].since, Date.parse(timestamp));
+
+  // Restoring an old chat refreshes its process status without adding a message.
+  const now = Date.now();
+  fs.writeFileSync(path.join(claude, 'sessions', `${process.pid}.json`), JSON.stringify({
+    pid: process.pid, sessionId: 'closed-session', cwd: 'work', status: 'idle', statusUpdatedAt: now,
+  }));
+  const restored = readSessions()[0];
+  assert.equal(restored.since, Date.parse(timestamp));
+  assert.deepEqual(partitionSessions([restored], now, () => false).resting, [restored]);
+  assert.deepEqual(partitionSessions([restored], Date.parse(timestamp) + RECENT_HISTORY_MS, () => false),
+    { visible: [], resting: [] });
+});

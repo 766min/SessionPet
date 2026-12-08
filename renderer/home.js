@@ -1,0 +1,76 @@
+// Home window: choose which LLMs get pets and which animal each one wears, see what was found on this computer.
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // main colour and emoji of each skin come from the shared table in skins.js
+  const { Skins } = window;
+  const swatch = (animal) => Skins.paletteNames(animal).map((name) => Skins.colors(animal, name).P);
+  const emoji = (animal) => Skins.ANIMALS[animal]?.emoji || '';
+
+  function sprite(animal, palette, run) {
+    const s = document.createElement('span');
+    s.className = 'spr' + (run ? ' run' : '');
+    s.style.backgroundImage = `url(../assets/skins/${animal}-${palette}.png)`;
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  }
+
+  function status(p) {
+    if (!p.found) return `<span class="st off">○ 이 컴퓨터에서 못 찾았어요</span>`;
+    if (!p.enabled) return `<span class="st off">○ 꺼짐</span>`;
+    if (!p.sessions) return `<span class="st on">● 연결됨 · 열린 세션 없음</span>`;
+    return `<span class="st on">● 연결됨 · 세션 ${p.sessions}개${p.working ? ` · <b>🏃 ${p.working}개 작업 중</b>` : ' · 💤 모두 쉬는 중'}</span>`;
+  }
+
+  let last = null;
+  function render(d) {
+    last = d;
+    $('ver').textContent = `v${d.version}${d.packaged ? '' : ' · 개발 모드'}`;
+    const ul = $('providers');
+    const focused = document.activeElement && document.activeElement.id;
+    ul.innerHTML = '';
+    for (const p of d.providers) {
+      const li = document.createElement('li');
+      li.className = 'card' + (p.enabled && p.found ? '' : ' dim');
+      li.innerHTML = `
+        <div class="pic"></div>
+        <div class="info">
+          <div class="name"><b>${esc(p.name)}</b><span class="animal">${emoji(p.animal)} ${esc(p.animalName)}</span></div>
+          ${status(p)}
+          <div class="path"><code title="${esc(p.dir)}">${esc(p.dir)}</code>${p.found ? `<button class="link" data-open="${esc(p.dir)}">폴더 열기</button>` : p.url ? `<button class="link" data-url="${esc(p.url)}">설치 안내</button>` : ''}</div>
+          <div class="sw">${swatch(p.animal).map((c) => `<i data-c="${c}"></i>`).join('')}</div>
+          <div class="pick" role="radiogroup" aria-label="${esc(p.name)} 동물 고르기">${Object.entries(Skins.ANIMALS).map(([a, v]) =>
+            `<button type="button" id="an-${p.id}-${a}" role="radio" aria-checked="${a === p.animal}" data-animal="${a}" aria-label="${esc(v.name)}" title="${esc(v.name)}${a === p.defaultAnimal ? ' (기본)' : ''}"><i data-skin="${a}-${Skins.paletteNames(a)[0]}"></i></button>`).join('')}</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="pv-${p.id}" ${p.enabled ? 'checked' : ''}><i></i><span class="sr">${esc(p.name)} 켜기</span></label>`;
+      li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.enabled && p.working > 0));
+      li.querySelectorAll('.sw i').forEach((i) => { i.style.background = i.dataset.c; });
+      li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../assets/skins/${i.dataset.skin}.png)`; });
+      li.querySelector('input').addEventListener('change', async (e) => render(await window.home.set('provider:' + p.id, e.target.checked)));
+      li.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', async () => {
+        if (b.dataset.animal !== p.animal) render(await window.home.set('animal:' + p.id, b.dataset.animal));
+      }));
+      ul.append(li);
+    }
+    const more = document.createElement('li');
+    more.className = 'card more';
+    more.innerHTML = `<div class="pic plus" aria-hidden="true">+</div><div class="info"><b>다른 LLM</b><span class="muted">Gemini CLI, Cursor 같은 다른 도구는 아직 없어요. GitHub에 요청해 주세요.</span></div>`;
+    ul.append(more);
+    ul.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => window.home.openFolder(b.dataset.open)));
+    ul.querySelectorAll('[data-url]').forEach((b) => b.addEventListener('click', () => window.home.openLink(b.dataset.url)));
+    if (focused) { const el = $(focused); if (el) el.focus(); }
+
+    const login = $('opt-login');
+    login.checked = d.openAtLogin;
+    login.disabled = !d.packaged;
+    $('login-note').textContent = d.packaged ? '컴퓨터를 켜면 동물들이 바로 나와요' : '설치한 앱에서만 켤 수 있어요';
+  }
+
+  $('opt-login').addEventListener('change', async (e) => render(await window.home.set('openAtLogin', e.target.checked)));
+  $('btn-reset').addEventListener('click', () => window.home.resetPositions());
+  $('btn-quit').addEventListener('click', () => window.home.quit());
+  $('btn-close').addEventListener('click', () => window.close());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
+  window.home.onUpdate((d) => { if (!document.activeElement || document.activeElement.tagName !== 'INPUT') render(d); });
+  window.home.get().then(render);
+})();

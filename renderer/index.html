@@ -1,0 +1,30 @@
+﻿<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Session Pet</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <section id="bubble" class="bubble" role="dialog" aria-labelledby="title" hidden>
+    <header class="bubble-head">
+      <span id="dot" class="dot"></span>
+      <h1 id="title" class="title"></h1>
+      <button id="close" class="close" aria-label="말풍선 닫기" title="닫기">×</button>
+    </header>
+    <p id="meta" class="meta"></p>
+    <div id="body" class="body"></div>
+    <i id="tail" class="tail" aria-hidden="true"></i>
+  </section>
+
+  <button id="cat" class="cat" aria-label="세션 동물" aria-expanded="false">
+    <canvas id="sprite"></canvas>
+  </button>
+
+  <script src="skins.js"></script>
+  <script src="pets.js"></script>
+  <script src="basket.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

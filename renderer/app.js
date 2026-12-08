@@ -1,0 +1,217 @@
+﻿// One window = one cat = one session.
+(function () {
+  const pet = window.pet;
+  const $ = (id) => document.getElementById(id);
+  const catEl = $('cat'), bubble = $('bubble'), tail = $('tail');
+  const isBasket = new URLSearchParams(location.search).get('animal') === 'basket';
+  const sprite = isBasket ? null : window.PixelCat.Sprite($('sprite'));
+  let s = null, L = null, open = false, selected = null;
+  if (isBasket) catEl.classList.add('basket');
+
+  // ---------- layout from the main process ----------
+  pet.onLayout((l) => {
+    L = l;
+    open = l.open;
+    catEl.setAttribute('aria-expanded', String(open));
+    catEl.style.left = l.catLeft + 'px';
+    catEl.style.top = l.catTop + 'px';
+    bubble.hidden = !l.open;
+    if (!l.open) return;
+    syncHit();
+    const bw = 310, gap = 14;
+    const catMid = l.catLeft + l.CAT_W / 2;
+    const left = Math.min(Math.max(catMid - bw / 2, 6), l.W - bw - 8);
+    bubble.style.left = left + 'px';
+    bubble.classList.toggle('down', l.dir === 'down');
+    if (l.dir === 'up') { bubble.style.top = ''; bubble.style.bottom = (l.H - l.catTop + gap - 4) + 'px'; }
+    else { bubble.style.bottom = ''; bubble.style.top = (l.catTop + l.CAT_H + gap) + 'px'; }
+    bubble.style.maxHeight = (l.dir === 'up' ? l.catTop - gap - 4 : l.H - l.catTop - l.CAT_H - gap - 8) + 'px';
+    tail.style.left = Math.min(Math.max(catMid - left - 8, 12), bw - 26) + 'px';
+    render();
+  });
+
+  // ---------- while open, clicks pass through everything except the cat and the bubble ----------
+  let overCat = false, overBubble = false;
+  const syncHit = () => pet.hit(overCat || overBubble || down !== null);
+  catEl.addEventListener('pointerenter', () => { overCat = true; syncHit(); });
+  catEl.addEventListener('pointerleave', () => { overCat = false; syncHit(); });
+  bubble.addEventListener('pointerenter', () => { overBubble = true; syncHit(); });
+  bubble.addEventListener('pointerleave', () => { overBubble = false; syncHit(); });
+  document.addEventListener('mousemove', (e) => {
+    if (!open || down) return;
+    // Electron forwards mouse moves from click-through windows.
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    const onCat = catEl.contains(target), onBubble = bubble.contains(target);
+    if (onCat === overCat && onBubble === overBubble) return;
+    overCat = onCat;
+    overBubble = onBubble;
+    syncHit();
+  });
+
+  // ---------- drag to move, click to open ----------
+  let down = null, moved = false;
+  catEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || down) return;
+    down = { x: e.screenX, y: e.screenY, pointerId: e.pointerId }; moved = false;
+    catEl.setPointerCapture(e.pointerId);
+    pet.dragStart({ x: e.clientX, y: e.clientY, cursor: true });
+    syncHit();
+  });
+  catEl.addEventListener('pointermove', (e) => {
+    if (down?.pointerId !== e.pointerId) return;
+    if (e.buttons === 0) return finishDrag(e); // button released outside the window
+    moveDrag(e);
+  });
+  function moveDrag(e) {
+    if (!moved && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) {
+      moved = true;
+    }
+    if (moved) pet.dragMove();
+  }
+  function finishDrag(e) {
+    if (down?.pointerId !== e.pointerId) return;
+    if (e.type === 'pointerup') moveDrag(e);
+    pet.dragEnd(moved);
+    down = null;
+    syncHit();
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) catEl.addEventListener(event, finishDrag);
+  catEl.addEventListener('click', (e) => { if (moved && e.detail) { moved = false; return; } setOpen(!open); });
+  catEl.addEventListener('contextmenu', (e) => { e.preventDefault(); pet.menu(); });
+  catEl.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 40 : 10, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const from = { x: window.screenX + (L ? L.catLeft : 0), y: window.screenY + (L ? L.catTop : 0) };
+    pet.dragStart(from); pet.dragMove({ x: from.x + d[0], y: from.y + d[1] }); pet.dragEnd(true);
+  });
+  // closes only with the X button, the cat itself or Esc; clicking elsewhere keeps it open
+  $('close').addEventListener('click', () => setOpen(false));
+  if (isBasket) $('body').addEventListener('click', (event) => {
+    const back = event.target.closest('[data-basket-back]');
+    const item = event.target.closest('[data-resting-id]');
+    if (!back && !item) return;
+    const previous = selected;
+    selected = back ? null : item.dataset.restingId;
+    render();
+    const buttons = [...$('body').querySelectorAll('button')];
+    (buttons.find((button) => button.dataset.restingId === previous) || buttons[0])?.focus();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) { setOpen(false); catEl.focus(); } });
+  window.addEventListener('pet-open', () => setOpen(true)); // screenshot mode
+
+  function setOpen(v) {
+    open = v;
+    overBubble = false;
+    catEl.setAttribute('aria-expanded', String(v));
+    pet.setOpen(v);
+  }
+
+  // ---------- data ----------
+  pet.onSession((x) => {
+    s = x;
+    if (isBasket) {
+      // each sleeper keeps the colours it wore on the desktop (shared table in skins.js)
+      const peek = s.resting.slice(0, 3).map(({ animal, palette }) => {
+        const { W, P } = window.Skins.colors(animal, palette);
+        return { kind: animal, W, P };
+      });
+      window.PixelBasket.draw($('sprite'), { peek, count: s.resting.length, zzz: s.resting.length >= 3 });
+      const label = `바구니 · 쉬는 세션 ${s.resting.length}개`;
+      catEl.title = label;
+      catEl.setAttribute('aria-label', label);
+      if (open && L?.open) render();
+      return;
+    }
+    const w = s.state === 'working';
+    sprite.set(w ? 'working' : 'idle');
+    const label = `[${s.title}] ${w ? '작업 중' : '쉬는 중'}`;
+    catEl.title = label;
+    catEl.setAttribute('aria-label', `${s.toolName || ''} ${label}. 눌러서 보기`);
+    if (open && L && L.open) render();
+  });
+
+  function ago(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    if (sec < 60) return `${sec}초`;
+    const m = Math.floor(sec / 60);
+    if (m < 60) return `${m}분`;
+    return `${Math.floor(m / 60)}시간 ${m % 60}분`;
+  }
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const KIND_EMOJI = {
+    '생각': '🤔', '답변': '✍️', 'MCP': '🔌', '메모리': '🧠', '서버': '🖥️', '웹': '🌐', '수정': '✏️',
+    '명령': '⌨️', '읽기': '📖', '검색': '🔍', '도우미': '🤝', '할 일': '📋', '스킬': '🧩', '대기': '⏳',
+  };
+  const row = (label, html, cls = '') => `<div class="kv ${cls}"><span class="k">${label}</span><span class="v">${html}</span></div>`;
+
+  function progressHTML(s) {
+    const p = s.progress;
+    if (!p || !p.total) return s.state === 'working' ? row('Progress', '<span class="muted">알 수 없음 (할 일 목록 없음)</span>') : '';
+    const left = p.total - p.done;
+    const pct = Math.round((p.done / p.total) * 100);
+    return row('Progress',`<span class="prog"><span class="bar"><i data-pct="${pct}"></i></span><b>${left === 0 ? '모두 완료' : `${left}개 남음`}</b><span class="muted">${p.done}/${p.total}</span></span>`);
+  }
+
+  const formatTokens = new Intl.NumberFormat('ko-KR');
+  function tokensHTML(s) {
+    const t = s.tokens;
+    if (!t) return row('Tokens', '<span class="muted">사용량 기록 없음</span>');
+    const n = (value) => formatTokens.format(value);
+    const model = t.model ? ` · ${esc(t.model)}` : '';
+    return row('Tokens', `<b>${n(t.input + t.output)}</b>${model}<br>입력 ${n(t.input)} · 출력 ${n(t.output)}<br><span class="muted">입력 중 캐시 읽기 ${n(t.cached)}</span>`, 'tokens');
+  }
+
+  function render() {
+    if (!s) return;
+    if (!isBasket) return renderSession(s);
+    const detail = s.resting.find((item) => item.id === selected);
+    if (detail) return renderSession(detail, '<button type="button" class="resting-item" data-basket-back>← 쉬는 세션 목록</button>');
+    selected = null;
+    $('dot').className = 'dot';
+    $('title').textContent = s.title;
+    $('meta').textContent = `${s.resting.length}개 세션`;
+    const list = s.resting.map((item) =>
+      `<button type="button" class="resting-item" data-resting-id="${esc(item.id)}">${window.Skins.ANIMALS[item.animal]?.emoji || ''} ${esc(item.title)} <small>${esc(item.toolName)} · ${ago(Date.now() - item.since)} 전</small></button>`).join('');
+    updateBody(list);
+  }
+
+  function updateBody(html) {
+    const body = $('body');
+    if (body.innerHTML === html) return;
+    const focused = body.contains(document.activeElement) ? document.activeElement : null;
+    const id = focused?.dataset.restingId;
+    body.innerHTML = html;
+    if (focused?.hasAttribute('data-basket-back')) body.querySelector('[data-basket-back]')?.focus();
+    if (id) [...body.querySelectorAll('button')].find((button) => button.dataset.restingId === id)?.focus();
+  }
+
+  function renderSession(s, back = '') {
+    const w = s.state === 'working', now = Date.now();
+    $('dot').className = 'dot ' + (w ? 'on' : '');
+    $('title').innerHTML = `<i>[</i>${esc(s.title)}<i>]</i>`;
+    // status with an emoji: 🤔 thinking, ✍️ writing the answer, 🏃 working, 💤 resting
+    const ck = s.current && s.current.kind;
+    const status = !w ? '💤 쉬는 중' : ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '🏃 작업 중';
+    $('meta').textContent = `${s.toolName ? s.toolName + ' · ' : ''}${status} · ${w ? `${ago(now - s.since)}째` : `${ago(now - s.since)} 전 끝남`}`;
+    // finished steps (✓) and the current one (▸), each with a kind tag such as 생각 / MCP / 메모리 / 서버
+    const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);
+    const hist = (s.steps || []).map(norm);
+    const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: '생각하는 중' });
+    const last = hist[hist.length - 1];
+    const done = last && last.text === cur.text && last.kind === cur.kind ? hist.slice(0, -1) : hist;
+    const items = [...done.slice(s.note ? -1 : -2), cur];
+    const stepHTML = items.map((t, i, a) => `<li class="${i === a.length - 1 ? 'cur' : ''}"><span class="tag" data-kind="${esc(t.kind)}">${KIND_EMOJI[t.kind] || '🔧'} ${esc(t.kind)}</span><span class="st">${esc(t.text)}</span></li>`).join('');
+    const nowHTML = (s.note ? `<p class="note">“${esc(s.note)}”</p>` : '') + (w ? `<ul class="steps">${stepHTML}</ul>` : '<span class="muted">💤 쉬는 중</span>');
+    const html =
+      row('Task', esc(s.prompt || '알 수 없음'), 'task') +
+      row(w ? 'Working' : 'Last', nowHTML, 'now') +
+      progressHTML(s) +
+      tokensHTML(s) +
+      row('Folder', esc(s.cwd || s.project), 'proj');
+    if (isBasket) updateBody(back + html);
+    else $('body').innerHTML = html;
+    $('body').querySelectorAll('.bar i').forEach((i) => { i.style.width = i.dataset.pct + '%'; });
+  }
+  setInterval(() => { if (open && L && L.open) render(); }, 1000);
+})();

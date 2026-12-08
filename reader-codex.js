@@ -1,0 +1,257 @@
+// Reads Codex sessions from ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl.
+// The local thread index locates recently used logs, including resumed older
+// sessions. A session counts as working while a turn is started
+// but not completed. Sessions started by OpenBot (originator "openbot") are
+// reported as tool "openbot"; the rest as tool "codex".
+// Output uses the same shape as reader.js.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(os.homedir(), '.codex');
+const SESS = path.join(ROOT, 'sessions');
+const INDEX = path.join(ROOT, 'session_index.jsonl');
+const STATE_DB = path.join(ROOT, 'state_5.sqlite');
+const { RECENT_HISTORY_MS } = require('./session-policy');
+const STALE_MIN = 20;       // a "working" turn with no log writes for 20 minutes is treated as stopped
+const TAIL = 1024 * 1024;
+
+const files = new Map();    // file -> state
+let agentNames = {};
+try { agentNames = JSON.parse(fs.readFileSync(path.join(__dirname, 'agents.json'), 'utf8').replace(/^﻿/, '')); } catch {}
+
+const short = (s, n = 60) => {
+  s = String(s || '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+};
+
+function agentName(cwd) {
+  const m = String(cwd || '').match(/agent-[0-9a-f-]{36}/i);
+  return m ? agentNames[m[0]] || null : null;
+}
+
+// OpenBot wraps the real request in system blocks; keep the person's words
+function cleanPrompt(t) {
+  t = String(t || '');
+  const a = t.match(/Current assignment(?:, again)?:\s*\n([\s\S]*?)(?:\n\s*\n|\nExpected result:|$)/);
+  if (a) return a[1];
+  t = t.replace(/<([a-z_]+)[^>]*>[\s\S]*?<\/\1>/gi, '').trim();
+  return t.startsWith('<') ? '' : t;
+}
+
+function cmdStep(command) {
+  const c = Array.isArray(command) ? command[command.length - 1] : String(command || '');
+  const server = /\b(ssh|scp|curl|wget|Invoke-WebRequest|Invoke-RestMethod|gh api|psql|mysql|redis-cli|kubectl|docker exec)\b|https?:\/\//i.test(c);
+  return { kind: server ? '서버' : '명령', text: short(c, 44) };
+}
+const MEMORY_RE = /memor|remember|forget|recall/i;
+
+function itemStep(it) {
+  switch (it.type) {
+    case 'CommandExecution': return cmdStep(it.command);
+    case 'FileChange': {
+      const names = Object.keys(it.changes || {}).map((p) => path.basename(p));
+      return { kind: names.some((n) => /^(AGENTS|CLAUDE|MEMORY)\.md$/i.test(n)) ? '메모리' : '수정', text: short(`${names.join(', ')} 수정`, 44) };
+    }
+    case 'McpToolCall': case 'DynamicToolCall': {
+      const server = it.server || it.namespace || 'mcp';
+      const tool = String(it.tool || '');
+      if (server === 'openbot' && tool === 'tool_call' && it.arguments?.name) {
+        const n = String(it.arguments.name).replace(/^openbot[._]/, '');
+        return { kind: MEMORY_RE.test(n) ? '메모리' : 'MCP', text: `openbot · ${n.replace(/_/g, ' ')}` };
+      }
+      return { kind: MEMORY_RE.test(tool) ? '메모리' : 'MCP', text: `${server.replace(/_/g, ' ')} · ${tool.replace(/_/g, ' ')}` };
+    }
+    case 'WebSearch': return { kind: '웹', text: `웹 검색: ${short(it.query || it.action?.query, 30)}` };
+    case 'ImageView': return { kind: '읽기', text: `${path.basename(String(it.path || '이미지'))} 보기` };
+    default: return null;
+  }
+}
+
+function addStep(st, step) {
+  st.cur = step;
+  const last = st.steps[st.steps.length - 1];
+  if (!last || last.text !== step.text || last.kind !== step.kind) st.steps.push(step);
+  if (st.steps.length > 4) st.steps.shift();
+}
+
+function apply(st, o, t) {
+  const p = o.payload || {};
+  st.lastActivity = Math.max(st.lastActivity || 0, t || 0);
+  if (o.type === 'session_meta') {
+    st.id = p.id || p.session_id; st.cwd = p.cwd; st.originator = p.originator; st.startedAt = Date.parse(p.timestamp) || t;
+    return;
+  }
+  if (o.type === 'event_msg') {
+    if (p.type === 'task_started') { st.working = true; st.since = t; st.steps = []; st.note = null; st.cur = { kind: '생각', text: '요청 읽고 생각하는 중' }; }
+    else if (p.type === 'task_complete' || p.type === 'turn_aborted') { st.working = false; st.since = t; st.cur = null; if (p.last_agent_message) st.note = short(p.last_agent_message, 240); }
+    else if (p.type === 'item_completed' && p.item) {
+      const it = p.item;
+      if (it.type === 'UserMessage') {
+        const text = (it.content || []).map((c) => c.text || '').join('\n');
+        const q = short(cleanPrompt(text), 320);
+        if (q) st.prompt = q;
+      } else if (it.type === 'AgentMessage') {
+        const text = (it.content || []).map((c) => c.text || '').join(' ');
+        if (text.trim()) { st.note = short(text, 240); st.cur = { kind: '답변', text: '답변 쓰는 중' }; }
+      } else if (it.type === 'Reasoning') {
+        st.cur = { kind: '생각', text: '생각하는 중' };
+      } else {
+        const step = itemStep(it);
+        if (step) addStep(st, step);
+      }
+    }
+    // shortcut: if the turn start is outside the initial log tail, wait for the next turn.
+    if (p.type === 'task_started') {
+      st.tokens = null;
+      st.sawTurnStart = true;
+    }
+    if (p.type === 'token_count' && p.info?.last_token_usage) {
+      const { input_tokens: input, cached_input_tokens: cached = 0, output_tokens: output } = p.info.last_token_usage;
+      const total = p.info.total_token_usage?.total_tokens;
+      if (Number.isSafeInteger(total) && total !== st.lastTokenTotal &&
+          st.sawTurnStart && [input, cached, output].every(Number.isSafeInteger)) {
+        st.tokens ??= { input: 0, cached: 0, output: 0 };
+        st.tokens.input += input;
+        st.tokens.cached += cached;
+        st.tokens.output += output;
+      }
+      if (Number.isSafeInteger(total)) st.lastTokenTotal = total;
+    }
+    return;
+  }
+  // plan updates (Codex's to-do list), either as a direct call or inside a code-mode script
+  if (o.type === 'response_item' && (p.type === 'function_call' || p.type === 'custom_tool_call')) {
+    let plan = null;
+    if (p.name === 'update_plan') { try { plan = JSON.parse(p.arguments).plan; } catch {} }
+    else if (typeof p.input === 'string' && p.input.includes('update_plan')) {
+      const re = /step\s*:\s*"([^"]+)"\s*,\s*status\s*:\s*"(\w+)"/g; let m; plan = [];
+      while ((m = re.exec(p.input))) plan.push({ step: m[1], status: m[2] });
+    }
+    if (plan && plan.length) st.plan = plan.map((x) => ({ text: x.step, status: x.status }));
+  }
+}
+
+function read(file) {
+  let st = files.get(file);
+  let size;
+  try { size = fs.statSync(file).size; } catch { return null; }
+  if (!st) {
+    st = { file, offset: 0, rest: '', steps: [], working: false, since: 0 };
+    // session_meta is the first line; then read only the tail of big logs
+    try {
+      const fd = fs.openSync(file, 'r'); const b = Buffer.alloc(Math.min(size, 65536));
+      fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
+      const first = b.toString('utf8').split('\n')[0];
+      const o = JSON.parse(first); apply(st, o, Date.parse(o.timestamp));
+    } catch {}
+    st.offset = Math.max(0, size - TAIL); st.skipFirst = st.offset > 0;
+    files.set(file, st);
+  }
+  if (size > st.offset) {
+    const fd = fs.openSync(file, 'r'); const buf = Buffer.alloc(size - st.offset);
+    fs.readSync(fd, buf, 0, buf.length, st.offset); fs.closeSync(fd);
+    st.offset = size;
+    const lines = (st.rest + buf.toString('utf8')).split('\n');
+    st.rest = lines.pop();
+    if (st.skipFirst) { lines.shift(); st.skipFirst = false; }
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try { const o = JSON.parse(line); apply(st, o, Date.parse(o.timestamp) || Date.now()); } catch {}
+    }
+  }
+  return st;
+}
+
+function threadNames() {
+  const names = {};
+  try {
+    for (const line of fs.readFileSync(INDEX, 'utf8').split('\n')) {
+      try { const o = JSON.parse(line); if (o.id && o.thread_name) names[o.id] = o.thread_name; } catch {}
+    }
+  } catch {}
+  return names;
+}
+
+function recentFiles() {
+  const out = new Map(), now = Date.now();
+  const cutoff = now - RECENT_HISTORY_MS;
+  const archived = new Set();
+  let db;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(STATE_DB, { readOnly: true });
+    // Windows may keep the creation-day mtime while the app holds the log open.
+    const recent = db.prepare(`
+      SELECT rollout_path file, updated_at * 1000 mtime, archived
+      FROM threads WHERE updated_at >= ?
+    `).all(Math.floor(cutoff / 1000));
+    for (const { file, mtime, archived: isArchived } of recent) {
+      if (typeof file !== 'string') continue;
+      const rel = path.relative(SESS, file);
+      if (rel.startsWith('..') || path.isAbsolute(rel) || !/^rollout-.*\.jsonl$/.test(path.basename(rel))) continue;
+      if (isArchived) archived.add(path.resolve(file));
+      else out.set(path.resolve(file), mtime);
+    }
+  } catch {
+    // Older Codex installations may only have the rollout logs.
+  } finally {
+    db?.close();
+  }
+  for (let d = 0; d < 2; d++) {
+    const day = new Date(now - d * 86400000);
+    const dir = path.join(SESS, String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0'));
+    let list = [];
+    try { list = fs.readdirSync(dir).filter((f) => f.startsWith('rollout-') && f.endsWith('.jsonl')); } catch {}
+    for (const f of list) {
+      const full = path.join(dir, f);
+      try {
+        const mtime = fs.statSync(full).mtimeMs;
+        if (mtime >= cutoff && !archived.has(full)) out.set(full, Math.max(mtime, out.get(full) || 0));
+      } catch {}
+    }
+  }
+  return out;
+}
+
+function progressOf(plan) {
+  if (!plan || !plan.length) return null;
+  const done = plan.filter((x) => x.status === 'completed').length;
+  const cur = plan.find((x) => x.status === 'in_progress');
+  return { done, total: plan.length, current: cur ? short(cur.text, 50) : null };
+}
+
+function readCodexSessions() {
+  const names = threadNames(), now = Date.now(), out = [];
+  for (const [full, mtime] of recentFiles()) {
+    const st = read(full);
+    if (!st || !st.id) continue;
+    const working = st.working && now - (st.lastActivity || mtime) < STALE_MIN * 60000;
+    const isBot = st.originator === 'openbot';
+    const thread = (names[st.id] || '').replace(/^OpenBot\s*·\s*/, '');
+    const title = isBot ? (agentName(st.cwd) || thread || 'OpenBot') : (thread || st.prompt || path.basename(st.cwd || ''));
+    out.push({
+      id: 'codex:' + st.id,
+      tool: isBot ? 'openbot' : 'codex',
+      title: short(title, 40),
+      project: path.basename(st.cwd || ''),
+      cwd: st.cwd,
+      state: working ? 'working' : 'idle',
+      since: (st.working && !working ? st.lastActivity : st.since) || st.startedAt || mtime,
+      lastActivity: Math.max(st.lastActivity || 0, st.since || 0, mtime),
+      startedAt: st.startedAt,
+      activity: working ? (st.cur?.text || '생각하는 중') : null,
+      prompt: st.prompt || null,
+      note: st.note || null,
+      steps: working ? st.steps.slice(-3) : [],
+      current: working ? (st.cur || { kind: '생각', text: '생각하는 중' }) : null,
+      progress: progressOf(st.plan),
+      tokens: st.tokens ? { ...st.tokens } : null,
+    });
+  }
+  return out;
+}
+
+module.exports = { readCodexSessions, agentName };
+
+if (require.main === module) console.log(JSON.stringify(readCodexSessions(), null, 2));

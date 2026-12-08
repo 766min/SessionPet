@@ -1,0 +1,109 @@
+﻿:root {
+  --ink: #4a3030;
+  --apricot: #f4a27c;
+  --apricot-d: #d9805c;
+  --bg: rgba(255, 249, 240, 0.88);   /* beige bubble, 88% opaque, no border */
+  --text: #2f2020;
+  --text-2: #5e4a44;
+  --text-3: #8a746b;
+  --sep: rgba(74, 48, 48, 0.12);
+  --run: #d9693a;
+  --done: #4fae78;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body {
+  font: 12px/1.5 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  color: var(--text); -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- cat ---------- */
+.cat {
+  position: absolute; width: 56px; height: 68px; border: 0; background: none; cursor: grab;
+  display: grid; place-items: end center; outline: none; touch-action: none;
+}
+.cat:active { cursor: grabbing; }
+.cat canvas { width: 52px; height: 64px; image-rendering: pixelated; display: block; }
+.cat.basket canvas { width: 56px; height: 49px; }
+.cat:focus-visible canvas { filter: drop-shadow(0 0 2px var(--apricot)); }
+.badge {
+  position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 3px;
+  font: 700 10px/16px "Consolas", monospace; text-align: center; color: #fff; background: var(--apricot-d);
+  box-shadow: 0 -2px 0 0 var(--ink), 0 2px 0 0 var(--ink), -2px 0 0 0 var(--ink), 2px 0 0 0 var(--ink);
+}
+
+/* ---------- speech bubble (one session) ---------- */
+.bubble {
+  position: absolute; width: 310px; display: flex; flex-direction: column;
+  background: var(--bg); border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(74, 48, 48, 0.18);
+  animation: pop .14s ease-out both;
+}
+.bubble[hidden] { display: none; }
+.bubble.down { animation-name: pop-down; }
+@keyframes pop { from { transform: translateY(6px) scale(.96); opacity: 0; } }
+@keyframes pop-down { from { transform: translateY(-6px) scale(.96); opacity: 0; } }
+
+.tail { position: absolute; width: 0; height: 0; pointer-events: none; border-left: 8px solid transparent; border-right: 8px solid transparent; }
+.bubble:not(.down) .tail { bottom: -9px; border-top: 9px solid var(--bg); }
+.bubble.down .tail { top: -9px; border-bottom: 9px solid var(--bg); }
+
+.bubble-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 0 16px; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(74, 48, 48, .3); }
+.dot.on { background: var(--run); box-shadow: 0 0 0 3px rgba(217, 105, 58, .2); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+.title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title i { font-style: normal; color: var(--run); font-weight: 800; margin: 0 1px; }
+.close {
+  flex: none; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
+  font: 400 18px/26px sans-serif; color: var(--text-2); cursor: pointer;
+}
+.close:hover { background: rgba(74, 48, 48, .1); color: var(--text); }
+.close:focus-visible { outline: 2px solid var(--run); outline-offset: 1px; }
+.meta { padding: 1px 16px 8px 32px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--sep); }
+
+.body { overflow-y: auto; padding: 8px 16px 12px 0; display: grid; gap: 4px; }
+.body::-webkit-scrollbar { width: 6px; }
+.body::-webkit-scrollbar-thumb { background: rgba(74, 48, 48, .2); border-radius: 3px; }
+.resting-item {
+  margin-left: 16px; padding: 6px 8px; min-width: 0; border: 0; border-radius: 6px;
+  background: rgba(74, 48, 48, .07); color: var(--text); text-align: left;
+  font: inherit; cursor: pointer; overflow-wrap: anywhere;
+}
+.resting-item small { display: block; color: var(--text-2); }
+.resting-item:focus-visible { outline: 2px solid var(--run); outline-offset: -2px; }
+
+.kv { display: grid; grid-template-columns: 58px 1fr; gap: 6px; padding-left: 16px; font-size: 12px; align-items: baseline; }
+.k { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; font-family: 'Segoe UI', 'Pretendard', sans-serif; }
+.v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.task .v { white-space: normal; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; font-weight: 600; color: #6e5d57; line-height: 1.45; }
+.now .v, .tokens .v { white-space: normal; }
+.note { margin: 0 0 4px; font-size: 11.5px; line-height: 1.45; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.steps { list-style: none; }
+.steps li { display: flex; align-items: center; gap: 5px; font-size: 11.5px; line-height: 1.7; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps li::before { content: "✓"; color: var(--done); flex: none; width: 9px; }
+.steps li.cur { color: var(--run); font-weight: 700; }
+.steps li.cur::before { content: "▸"; color: var(--run); }
+.proj .v { font-size: 11px; color: var(--text-3); white-space: normal; word-break: break-all; line-height: 1.4; }
+.muted { color: var(--text-3); font-weight: 400; }
+
+.prog { display: flex; align-items: center; gap: 7px; }
+.prog b { font-size: 11.5px; white-space: nowrap; }
+.prog .muted { font-size: 11px; font-variant-numeric: tabular-nums; }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(74, 48, 48, .12); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--done); }
+/* step kind tags */
+.st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag {
+  flex: none; font-size: 9.5px; font-weight: 700; line-height: 15px; padding: 0 5px 0 3px; white-space: nowrap; border-radius: 4px;
+  color: #6b5a52; background: rgba(74, 48, 48, .08);
+}
+.steps li:not(.cur) .tag { opacity: .7; }
+.tag[data-kind="생각"]   { color: #8a5cc2; background: #efe6fb; }
+.tag[data-kind="답변"]   { color: #8a5cc2; background: #efe6fb; }
+.tag[data-kind="MCP"]    { color: #2f7d6b; background: #ddf3ec; }
+.tag[data-kind="메모리"] { color: #b0632a; background: #fbe9da; }
+.tag[data-kind="서버"]   { color: #b8443a; background: #fbe2df; }
+.tag[data-kind="웹"]     { color: #2f6fb0; background: #e0edfa; }
+.tag[data-kind="수정"]   { color: #9a7a12; background: #f8f0d2; }
+.tag[data-kind="도우미"] { color: #5d6b2c; background: #ecf2d9; }

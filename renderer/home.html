@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>Session Pet</title>
+  <link rel="stylesheet" href="home.css">
+</head>
+<body>
+  <header class="top">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <h1>Session Pet</h1>
+      <p class="sub">LLM 세션마다 동물 한 마리가 바탕화면에서 일해요</p>
+    </div>
+  </header>
+
+  <main>
+    <section aria-labelledby="h-llm">
+      <h2 id="h-llm">MY LLMS</h2>
+      <p class="hint">쓰는 LLM을 켜면 그 세션마다 동물이 생겨요. 이 컴퓨터 안의 기록만 읽어요. 동물은 LLM마다 골라서 언제든 바꿀 수 있어요.</p>
+      <ul id="providers" class="providers"></ul>
+    </section>
+
+    <section aria-labelledby="h-set">
+      <h2 id="h-set">SETTINGS</h2>
+      <ul class="opts">
+        <li>
+          <div><b>윈도우 시작할 때 켜기</b><span id="login-note" class="muted"></span></div>
+          <label class="switch"><input type="checkbox" id="opt-login"><i></i><span class="sr">윈도우 시작할 때 켜기</span></label>
+        </li>
+        <li>
+          <div><b>동물 자리 초기화</b><span class="muted">모든 동물을 화면 오른쪽 아래로 모아요</span></div>
+          <button id="btn-reset" class="btn">초기화</button>
+        </li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <span id="ver" class="muted"></span>
+    <span class="grow"></span>
+    <button id="btn-quit" class="btn ghost">앱 끄기</button>
+    <button id="btn-close" class="btn primary">완료</button>
+  </footer>
+
+  <script src="skins.js"></script>
+  <script src="home.js"></script>
+</body>
+</html>
