@@ -158,8 +158,7 @@
     const t = s.tokens;
     if (!t) return row('Tokens', '<span class="muted">사용량 기록 없음</span>');
     const n = (value) => formatTokens.format(value);
-    const model = t.model ? ` · ${esc(t.model)}` : '';
-    return row('Tokens', `<b>${n(t.input + t.output)}</b>${model}<br>입력 ${n(t.input)} · 출력 ${n(t.output)}<br><span class="muted">입력 중 캐시 읽기 ${n(t.cached)}</span>`, 'tokens');
+    return row('Tokens', `<b>${n(t.input + t.output)}</b><br>입력 ${n(t.input)} · 출력 ${n(t.output)}<br><span class="muted">입력 중 캐시 읽기 ${n(t.cached)}</span>`, 'tokens');
   }
 
   function render() {
@@ -203,11 +202,14 @@
     const items = [...done.slice(s.note ? -1 : -2), cur];
     const stepHTML = items.map((t, i, a) => `<li class="${i === a.length - 1 ? 'cur' : ''}"><span class="tag" data-kind="${esc(t.kind)}">${KIND_EMOJI[t.kind] || '🔧'} ${esc(t.kind)}</span><span class="st">${esc(t.text)}</span></li>`).join('');
     const nowHTML = (s.note ? `<p class="note">“${esc(s.note)}”</p>` : '') + (w ? `<ul class="steps">${stepHTML}</ul>` : '<span class="muted">💤 쉬는 중</span>');
+    const model = s.model || s.tokens?.model;
     const html =
       row('Task', esc(s.prompt || '알 수 없음'), 'task') +
       row(w ? 'Working' : 'Last', nowHTML, 'now') +
       progressHTML(s) +
       tokensHTML(s) +
+      (model ? row('Model', esc(model)) : '') +
+      (s.branch ? row('Branch', `<code>${esc(s.branch)}</code>`, 'branch') : '') +
       row('Folder', esc(s.cwd || s.project), 'proj');
     if (isBasket) updateBody(back + html);
     else $('body').innerHTML = html;
