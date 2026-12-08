@@ -1,0 +1,26 @@
+name: Block exp branches
+
+on:
+  pull_request:
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check-source-branch:
+    name: block exp branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate Source Branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}   # passed via env, not inlined into the script
+        run: |
+          echo "PR Head Ref: $HEAD_REF"
+          if [[ "$HEAD_REF" == exp/* ]]; then
+            echo "Error: exp/ branches are personal experiments and cannot merge into main or dev."
+            exit 1
+          fi
+          echo "OK: branch can be merged."
