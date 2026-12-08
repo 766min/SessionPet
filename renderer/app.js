@@ -156,22 +156,31 @@
     'goal proposal': '계획(목표) 확인을 기다려요',
     'sandbox request': '권한 허락을 기다려요',
   };
-  const row = (label, html, cls = '') => `<div class="kv ${cls}"><span class="k">${label}</span><span class="v">${html}</span></div>`;
+  // full paths are long; inside a step only the file name matters
+  const shortPath = (t) => String(t ?? '').replace(/(?:[A-Za-z]:)?[\\/]?(?:[^\\/\s]+[\\/])+([^\\/\s]+)/g, '$1');
+  const tailPath = (p) => { const parts = String(p || '').split(/[\\/]/).filter(Boolean); return parts.length > 2 ? '…\\' + parts.slice(-2).join('\\') : String(p || ''); };
 
   function progressHTML(s) {
     const p = s.progress;
-    if (!p || !p.total) return s.state === 'working' ? row('Progress', '<span class="muted">알 수 없음 (할 일 목록 없음)</span>') : '';
+    if (!p || !p.total) return '';
     const left = p.total - p.done;
     const pct = Math.round((p.done / p.total) * 100);
-    return row('Progress',`<span class="prog"><span class="bar"><i data-pct="${pct}"></i></span><b>${left === 0 ? '모두 완료' : `${left}개 남음`}</b><span class="muted">${p.done}/${p.total}</span></span>`);
+    return `<div class="pg"><span class="bar"><i data-pct="${pct}"></i></span><b>${left === 0 ? '모두 완료' : `${p.total}개 중 ${left}개 남음`}</b></div>`;
   }
 
   const formatTokens = new Intl.NumberFormat('ko-KR');
-  function tokensHTML(s) {
-    const t = s.tokens;
-    if (!t) return row('Tokens', '<span class="muted">사용량 기록 없음</span>');
+  const compactTokens = (n) => (n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, '')}만` : formatTokens.format(n));
+
+  // one quiet line at the bottom: model, branch, tokens, folder (details on hover)
+  function footHTML(s) {
+    const t = s.tokens, model = s.model || t?.model, folder = s.cwd || s.project;
     const n = (value) => formatTokens.format(value);
-    return row('Tokens', `<b>${n(t.input + t.output)}</b><br>입력 ${n(t.input)} · 출력 ${n(t.output)}<br><span class="muted">입력 중 캐시 읽기 ${n(t.cached)}</span>`, 'tokens');
+    const parts = [];
+    if (model) parts.push(`<span title="모델">🧠 ${esc(model)}</span>`);
+    if (s.branch) parts.push(`<span title="브랜치">🌿 <code>${esc(s.branch)}</code></span>`);
+    if (t) parts.push(`<span title="입력 ${n(t.input)} · 출력 ${n(t.output)} · 캐시 읽기 ${n(t.cached)}">🪙 ${compactTokens(t.input + t.output)} 토큰</span>`);
+    if (folder) parts.push(`<span title="${esc(folder)}">📁 ${esc(tailPath(folder))}</span>`);
+    return parts.length ? `<div class="foot">${parts.join('')}</div>` : '';
   }
 
   function render() {
@@ -201,32 +210,29 @@
   function renderSession(s, back = '') {
     const waiting = s.state === 'waiting', w = s.state === 'working', now = Date.now();
     $('dot').className = 'dot ' + (waiting ? 'wait' : w ? 'on' : '');
-    $('title').innerHTML = `<i>[</i>${esc(s.title)}<i>]</i>`;
-    // status with an emoji: 💗 waiting for me, 🤔 thinking, ✍️ writing the answer, 🏃 working, 💤 resting
+    $('title').textContent = s.title;
+    // status chip: 💗 waiting for me, 🤔 thinking, ✍️ writing the answer, 작업 중, 💤 resting
     const ck = s.current && s.current.kind;
-    const status = waiting ? '💗 나를 기다리는 중' : !w ? '💤 쉬는 중' : ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '🏃 작업 중';
-    const when = waiting ? `${ago(now - s.since)}째 기다림` : w ? `${ago(now - s.since)}째` : `${ago(now - s.since)} 전 끝남`;
-    $('meta').textContent = `${s.toolName ? s.toolName + ' · ' : ''}${status} · ${when}`;
-    // finished steps (✓) and the current one (▸), each with a kind tag such as 생각 / MCP / 메모리 / 서버
+    const status = waiting ? `💗 기다림 ${ago(now - s.since)}` : !w ? `💤 ${ago(now - s.since)} 전 끝남`
+      : `${ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '작업 중'} ${ago(now - s.since)}`;
+    $('meta').innerHTML = `<span class="chip ${waiting ? 'wait' : w ? 'run' : ''}">${esc(status)}</span>${esc(s.toolName || '')}`;
+
+    // "now" card: the one thing to read first. Earlier steps sit under it, small and grey.
     const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);
+    const say = (t) => (t.kind === '웹' ? t.text : shortPath(t.text));
     const hist = (s.steps || []).map(norm);
     const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: '생각하는 중' });
     const last = hist[hist.length - 1];
     const done = last && last.text === cur.text && last.kind === cur.kind ? hist.slice(0, -1) : hist;
-    const items = [...done.slice(s.note ? -1 : -2), cur];
-    const stepHTML = items.map((t, i, a) => `<li class="${i === a.length - 1 ? 'cur' : ''}"><span class="tag" data-kind="${esc(t.kind)}">${KIND_EMOJI[t.kind] || '🔧'} ${esc(t.kind)}</span><span class="st">${esc(t.text)}</span></li>`).join('');
-    const waitHTML = `<p class="waiting">💗 ${esc(WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요')}</p>`;
-    const nowHTML = (waiting ? waitHTML : '') + (s.note ? `<p class="note">“${esc(s.note)}”</p>` : '') +
-      (w ? `<ul class="steps">${stepHTML}</ul>` : waiting ? '' : '<span class="muted">💤 쉬는 중</span>');
-    const model = s.model || s.tokens?.model;
+    let card;
+    if (waiting) card = `<div class="nowc wait"><div class="k2">💗 ${esc(WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요')}</div>${s.note ? `<div class="txt">${esc(s.note)}</div>` : ''}</div>`;
+    else if (w) card = `<div class="nowc"><div class="k2">${KIND_EMOJI[cur.kind] || '🔧'} 지금 · ${esc(cur.kind)}</div><div class="txt">${esc(say(cur))}</div></div>`;
+    else card = `<div class="nowc rest"><div class="k2">💤 쉬는 중 · 마지막 말</div><div class="txt">${esc(s.note || '기록 없음')}</div></div>`;
+    const histHTML = w && done.length ? `<ul class="hist">${done.slice(-2).reverse().map((t) =>
+      `<li><span>${KIND_EMOJI[t.kind] || '🔧'}</span><span>${esc(say(t))}</span></li>`).join('')}</ul>` : '';
     const html =
-      row('Task', esc(s.prompt || '알 수 없음'), 'task') +
-      row(waiting ? 'Waiting' : w ? 'Working' : 'Last', nowHTML, 'now') +
-      progressHTML(s) +
-      tokensHTML(s) +
-      (model ? row('Model', esc(model)) : '') +
-      (s.branch ? row('Branch', `<code>${esc(s.branch)}</code>`, 'branch') : '') +
-      row('Folder', esc(s.cwd || s.project), 'proj');
+      `<div class="sec"><p class="lbl">TASK</p><p class="task">${esc(s.prompt || '알 수 없음')}</p></div>` +
+      card + histHTML + progressHTML(s) + footHTML(s);
     if (isBasket) updateBody(back + html);
     else $('body').innerHTML = html;
     $('body').querySelectorAll('.bar i').forEach((i) => { i.style.width = i.dataset.pct + '%'; });
