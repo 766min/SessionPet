@@ -14,7 +14,7 @@ test('all skins use the same 30-minute basket rule', () => {
     visible: sessions.slice(1, 3), resting: [sessions[0], sessions[3]],
   });
 
-  const expiry = sessions[0].since + 24 * 60 * 60 * 1000;
+  const expiry = sessions[0].since + 3 * 60 * 60 * 1000;
   assert.deepEqual(partitionSessions(sessions, expiry - 1, () => false), {
     visible: [sessions[1]], resting: [sessions[0], sessions[2], sessions[3]],
   });

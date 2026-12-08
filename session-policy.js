@@ -1,5 +1,5 @@
 const REST_AFTER_MS = 30 * 60 * 1000;
-const RECENT_HISTORY_MS = 24 * 60 * 60 * 1000;
+const RECENT_HISTORY_MS = 3 * 60 * 60 * 1000;
 
 function isRecentSession(session, now) {
   return session.state !== 'idle' || now - (session.lastActivity ?? session.since) < RECENT_HISTORY_MS;

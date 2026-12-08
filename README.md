@@ -49,6 +49,7 @@ These cards show one pet per main conversation and the request, workspace, model
 Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
 
 Sessions waiting for you come first, then working ones, then resting ones.
+A session that rests for 30 minutes moves to the basket, and leaves it 3 hours after its last activity.
 A waiting session never moves to the basket, however long it waits.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
@@ -65,7 +66,7 @@ Session Pet keeps session data on your computer. It sends nothing over the netwo
 | Claude Code, Codex, OpenBot | `.git/HEAD` of each session's folder, for the branch name |
 | Grok Build, Antigravity, Cursor | Hook records in `%LOCALAPPDATA%/SessionPet/hooks` |
 
-Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. The handler stores session IDs, state, timestamps and short request text, folder, model and tool names. Turning off the card stops recording. Existing local records stay on disk, and the app displays up to 24 hours of recent activity from these integrations.
+Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. The handler stores session IDs, state, timestamps and short request text, folder, model and tool names. Turning off the card stops recording. Existing local records stay on disk, and the app displays up to 3 hours of recent activity from these integrations.
 
 ## Develop
 
