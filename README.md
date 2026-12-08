@@ -28,15 +28,14 @@ Open Home again any time by clicking the cat icon in the taskbar tray.
 
 ## What the bubble shows
 
-- **TASK**: what you asked the session
-- **WORKING**: recent steps, tagged by kind (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …)
-- **WAITING**: what the session waits for (your answer, a permission, a plan approval). Claude Code only
-- **LAST**: the session's last message, while it rests
-- **PROGRESS**: how many to-dos are left, when the LLM keeps a to-do list
-- **TOKENS**: tokens used in the last request
-- **MODEL**: the model the session runs on
-- **BRANCH**: the git branch of the session's folder
-- **FOLDER**: where the session works
+- **Header**: the session title, a status chip (working 12 min, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
+- **TASK**: what you asked the session, up to three lines
+- **Now card**: the one thing to read first, in large type
+  - working: the current step with its kind (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …). Full paths are shortened to the file name. The two steps before it sit below in small grey text.
+  - waiting (pink card): what the session waits for (your answer, a permission, a plan approval) and its last message.
+  - resting: the session's last message
+- **Progress**: how many to-dos are left, when the LLM keeps a to-do list
+- **Bottom line**: model, git branch, tokens used in the last request and folder. Hover the tokens for the input/output split, or the folder for its full path.
 
 Sessions waiting for you come first, then working ones, then resting ones.
 A waiting session never moves to the basket, however long it waits.
