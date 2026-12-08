@@ -76,4 +76,20 @@ test('reads active work from the transcript and keeps parallel tools active unti
   assert.deepEqual(partitionSessions([restored], now, () => false).resting, [restored]);
   assert.deepEqual(partitionSessions([restored], Date.parse(timestamp) + RECENT_HISTORY_MS, () => false),
     { visible: [], resting: [] });
+
+  // A session that asks the user something waits on the desktop, never in the basket, and keeps its model.
+  fs.appendFileSync(path.join(project, 'closed-session.jsonl'), JSON.stringify({
+    type: 'assistant', cwd: 'work', timestamp, gitBranch: 'feature/x', message: { model: 'example-model', content: [] },
+  }) + '\n');
+  const askedAt = now - 40 * 60 * 1000;
+  fs.writeFileSync(path.join(claude, 'sessions', `${process.pid}.json`), JSON.stringify({
+    pid: process.pid, sessionId: 'closed-session', cwd: 'work', status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: askedAt,
+  }));
+  const waiting = readSessions()[0];
+  assert.equal(waiting.state, 'waiting');
+  assert.equal(waiting.waitingFor, 'input needed');
+  assert.equal(waiting.since, askedAt);
+  assert.equal(waiting.branch, 'feature/x');
+  assert.equal(waiting.model, 'example-model');
+  assert.deepEqual(partitionSessions([waiting], now + RECENT_HISTORY_MS, () => false), { visible: [waiting], resting: [] });
 });

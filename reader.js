@@ -5,7 +5,7 @@
 //           read incrementally for the current step and the to-do list (progress).
 //
 // Output (also the contract a backend service can serve instead):
-// [{ id, tool, title, project, cwd, state: 'working'|'idle', branch, model, since, startedAt,
+// [{ id, tool, title, project, cwd, state: 'working'|'waiting'|'idle', waitingFor, branch, model, since, startedAt,
 //    activity, prompt, progress: { done, total, current } | null }]
 const fs = require('fs');
 const os = require('os');
@@ -249,6 +249,8 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
     const st = readLog(s.sessionId, s.cwd || '') || {};
     const name = s.nameSource === 'user' ? s.name : null;
     const working = s.status === 'busy';
+    // "waiting" = Claude stopped to ask the user something (permission, question, plan approval).
+    const waiting = s.status === 'waiting';
     const stamp = s.statusUpdatedAt || s.updatedAt || s.startedAt;
     const stampMs = (typeof stamp === 'string' ? Number(stamp) || Date.parse(stamp) : stamp) || 0;
     // Claude Desktop restarts the CLI process for old chats (on app start or when the chat is opened),
@@ -261,8 +263,9 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       title: short(name || st.title || s.name || st.prompt || path.basename(s.cwd || ''), 40),
       project: path.basename(s.cwd || ''),
       cwd: s.cwd,
-      state: working ? 'working' : 'idle',
-      since,
+      state: working ? 'working' : waiting ? 'waiting' : 'idle',
+      waitingFor: waiting ? (s.waitingFor || null) : null,
+      since: waiting ? stampMs || since : since,
       branch: st.branch || branchOf(s.cwd),
       model: st.model || null,
       lastActivity: Math.max(since, st.lastActivity || 0),
@@ -290,8 +293,9 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       seen.add(id);
     }
   }
-  // working first, then most recently changed
-  return out.sort((a, b) => (a.state === b.state ? b.since - a.since : a.state === 'working' ? -1 : 1));
+  // waiting for the user first, then working, then most recently changed
+  const rank = { waiting: 0, working: 1, idle: 2 };
+  return out.sort((a, b) => (a.state === b.state ? b.since - a.since : rank[a.state] - rank[b.state]));
 }
 
 module.exports = { readSessions };
