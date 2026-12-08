@@ -33,6 +33,9 @@
     $('ver').textContent = `v${d.version}${d.packaged ? '' : ' · 개발 모드'}`;
     const ul = $('providers');
     const focused = document.activeElement && document.activeElement.id;
+    // emptying the list shrinks the page for a moment: put the scroll spot back after the rebuild
+    const scroller = document.querySelector('main');
+    const scrollTop = scroller.scrollTop;
     ul.innerHTML = '';
     for (const p of d.providers) {
       const li = document.createElement('li');
@@ -67,7 +70,9 @@
     ul.append(more);
     ul.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => window.home.openFolder(b.dataset.open)));
     ul.querySelectorAll('[data-url]').forEach((b) => b.addEventListener('click', () => window.home.openLink(b.dataset.url)));
-    if (focused) { const el = $(focused); if (el) el.focus(); }
+    // keep focus for the keyboard, but never scroll: updates arrive every few seconds and would pull the list back down
+    if (focused) { const el = $(focused); if (el) el.focus({ preventScroll: true }); }
+    scroller.scrollTop = scrollTop;
 
     const login = $('opt-login');
     login.checked = d.openAtLogin;
