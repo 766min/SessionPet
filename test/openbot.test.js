@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { test } = require('node:test');
-const { readOpenBotSessions } = require('./reader-openbot');
+const { readOpenBotSessions } = require('../src/providers/openbot');
 
 test('OpenBot owns session identity and activity state even when Codex supplies the details', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-openbot-'));

@@ -1,6 +1,6 @@
 ﻿// Dev helper: renders animals and their skins into one PNG, one row per skin:
 // idle, the 4 working frames, then the first waiting frame (heart eyes).
-//   electron tools/sheet.js [animal,animal...] out.png      (no animal list = every animal in skins.js)
+//   electron scripts/sheet.js [animal,animal...] out.png      (no animal list = every animal in skins.js)
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');

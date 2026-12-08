@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execSync } = require('node:child_process');
-const { configureHook, configPath, hookEnabled } = require('./provider-hooks');
-const { readHookSessions, sessionFromLines } = require('./reader-hooks');
+const { configureHook, configPath, hookEnabled } = require('../src/providers/hooks/setup');
+const { readHookSessions, sessionFromLines } = require('../src/providers/hooks/reader');
 
 test('desktop hook setup preserves user settings and avoids duplicate entries', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session pet setup '));

@@ -12,14 +12,14 @@ const ROOT = path.join(os.homedir(), '.codex');
 const SESS = path.join(ROOT, 'sessions');
 const INDEX = path.join(ROOT, 'session_index.jsonl');
 const STATE_DB = path.join(ROOT, 'state_5.sqlite');
-const { RECENT_HISTORY_MS } = require('./session-policy');
+const { RECENT_HISTORY_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 const STALE_MIN = 20;       // a "working" turn with no log writes for 20 minutes is treated as stopped
 const TAIL = 1024 * 1024;
 
 const files = new Map();    // file -> state
 let agentNames = {};
-try { agentNames = JSON.parse(fs.readFileSync(path.join(__dirname, 'agents.json'), 'utf8').replace(/^﻿/, '')); } catch {}
+try { agentNames = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'agents.json'), 'utf8').replace(/^﻿/, '')); } catch {}
 
 const short = (s, n = 60) => {
   s = String(s || '').replace(/\s+/g, ' ').trim();

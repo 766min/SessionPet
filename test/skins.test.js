@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const Skins = require('./src/core/skins');
+const Skins = require('../src/core/skins');
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -30,7 +30,7 @@ test('every animal and skin can be shown on the home screen', () => {
     assert.ok(a.name && a.emoji, `${animal} has a name and an emoji`);
     for (const [name, p] of Object.entries(a.palettes)) {
       assert.ok(p.label, `${animal}/${name} has a label`);
-      assert.ok(fs.existsSync(path.join(__dirname, 'assets', 'skins', `${animal}-${name}.png`)), `${animal}-${name}.png exists (npm run assets)`);
+      assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'skins', `${animal}-${name}.png`)), `${animal}-${name}.png exists (npm run assets)`);
     }
   }
 });

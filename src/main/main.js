@@ -7,9 +7,9 @@ const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell } = 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readDesktopSessions } = require('./reader-desktop');
-const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('./provider-hooks');
-const { isRecentSession, partitionSessions } = require('./session-policy');
+const { readDesktopSessions } = require('../providers');
+const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('../providers/hooks/setup');
+const { isRecentSession, partitionSessions } = require('../core/session-policy');
 
 const DEMO = process.argv.includes('--demo');
 const SHOT = (process.argv.find((x) => x.startsWith('--shot=')) || '').slice(7);
@@ -20,7 +20,8 @@ const OPEN_W = 340, OPEN_H = 460;   // window size while the bubble is open
 const CAT_W = 56, CAT_H = 68;       // window size while closed (just the cat)
 const GAP = 64;                     // spacing between new cats
 // Tools differ only by skin; the one table lives in src/core/skins.js.
-const Skins = require('./src/core/skins');
+const Skins = require('../core/skins');
+const { pickSkin } = require('../core/skin-order');
 const toolName = (tool) => Skins.tool(tool).name;
 const BASKET_ID = 'resting-basket';
 const posFile = () => path.join(app.getPath('userData'), 'positions.json');
@@ -91,20 +92,9 @@ function savePetPlacement(pet) {
 }
 
 function sessionPalette(id, animal) {
-  const list = Skins.paletteNames(animal);
-  // keep a session's skin only while it wears the same animal: "gray" names a cat, a hamster and a monkey skin
-  const mine = (skin) => skin?.animal === animal && skin.palette;
-  const saved = mine(palettesBySession.get(id)) || mine(positions[id]);
-  if (list.includes(saved)) {
-    palettesBySession.set(id, { animal, palette: saved });
-    return saved;
-  }
-  // the least-worn skin in table order: unused skins first, then the round starts again from skin 1
-  const worn = new Map(list.map((color) => [color, 0]));
-  for (const skin of palettesBySession.values()) {
-    if (skin.animal === animal && worn.has(skin.palette)) worn.set(skin.palette, worn.get(skin.palette) + 1);
-  }
-  const palette = list.reduce((best, color) => (worn.get(color) < worn.get(best) ? color : best), list[0]);
+  const saved = [palettesBySession.get(id), positions[id]].find((skin) => skin?.animal === animal);
+  const others = [...palettesBySession].filter(([other]) => other !== id).map(([, skin]) => skin);
+  const palette = pickSkin(Skins.paletteNames(animal), animal, saved, others);
   palettesBySession.set(id, { animal, palette });
   return palette;
 }
@@ -116,7 +106,7 @@ function createPet(s) {
   const win = new BrowserWindow({
     width: CAT_W, height: CAT_H, transparent: true, frame: false, resizable: false, hasShadow: false, show: false,
     alwaysOnTop: true, skipTaskbar: true, maximizable: false, fullscreenable: false, backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'src', 'preload', 'pet.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'pet.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.setAlwaysOnTop(true, 'floating');
   win.setVisibleOnAllWorkspaces(true);
@@ -127,7 +117,7 @@ function createPet(s) {
   const pet = { id: s.id, win, animal, palette, open: false, session: s, pos: { x, y } };
   pets.set(s.id, pet);
   if (!DEMO && !SHOT) savePetPlacement(pet);
-  win.loadFile(path.join(__dirname, 'src', 'renderer', 'pet', 'index.html'), { query: { animal, palette } });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'pet', 'index.html'), { query: { animal, palette } });
   win.webContents.on('did-finish-load', () => { layout(pet); send(pet); win.showInactive(); });
   return pet;
 }
@@ -260,11 +250,11 @@ function openHome() {
   if (homeWin && !homeWin.isDestroyed()) { homeWin.show(); homeWin.focus(); return; }
   homeWin = new BrowserWindow({
     width: 480, height: 720, minWidth: 420, minHeight: 480, title: 'Session Pet', backgroundColor: '#fbf4ea',
-    autoHideMenuBar: true, show: false, icon: path.join(__dirname, 'assets', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'src', 'preload', 'home.js'), contextIsolation: true, nodeIntegration: false },
+    autoHideMenuBar: true, show: false, icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'home.js'), contextIsolation: true, nodeIntegration: false },
   });
   homeWin.setMenu(null);
-  homeWin.loadFile(path.join(__dirname, 'src', 'renderer', 'home', 'home.html'));
+  homeWin.loadFile(path.join(__dirname, '..', 'renderer', 'home', 'home.html'));
   homeWin.once('ready-to-show', () => homeWin.show());
   homeWin.on('closed', () => { homeWin = null; });
 }
@@ -308,7 +298,7 @@ app.whenReady().then(() => {
     save(cfgFile(), settings);
   }
   positions = load(posFile(), {});
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png'));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(menuTemplate())));
   tray.on('click', openHome);

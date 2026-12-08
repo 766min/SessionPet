@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { HOOK_PROVIDERS, hookRoot, hookEnabled } = require('./provider-hooks');
-const { RECENT_HISTORY_MS } = require('./session-policy');
+const { HOOK_PROVIDERS, hookRoot, hookEnabled } = require('./setup');
+const { RECENT_HISTORY_MS } = require('../../core/session-policy');
 
 const MAX_TAIL = 64 * 1024;
 const STALE_WORK_MS = 30 * 60 * 1000;

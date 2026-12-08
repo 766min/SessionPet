@@ -9,7 +9,7 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   t.mock.method(os, 'homedir', () => home);
-  const { readCodexSessions } = require('./reader-codex');
+  const { readCodexSessions } = require('../src/providers/codex');
   const now = new Date();
   const year = String(now.getFullYear());
   const month = String(now.getMonth() + 1).padStart(2, '0');

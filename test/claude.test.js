@@ -3,13 +3,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { partitionSessions, RECENT_HISTORY_MS } = require('./session-policy');
+const { partitionSessions, RECENT_HISTORY_MS } = require('../src/core/session-policy');
 
 test('reads active work from the transcript and keeps parallel tools active until they finish', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-reader-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   t.mock.method(os, 'homedir', () => home);
-  const { readSessions } = require('./reader');
+  const { readSessions } = require('../src/providers/claude');
   const claude = path.join(home, '.claude');
   const project = path.join(claude, 'projects', 'work');
   const log = path.join(project, 'example.jsonl');

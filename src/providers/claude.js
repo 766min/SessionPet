@@ -10,7 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { RECENT_HISTORY_MS } = require('./session-policy');
+const { RECENT_HISTORY_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 
 const HOME = path.join(os.homedir(), '.claude');

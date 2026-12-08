@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { partitionSessions } = require('./session-policy');
+const { partitionSessions } = require('../src/core/session-policy');
 
 test('all skins use the same 30-minute basket rule', () => {
   const now = 100_000_000;

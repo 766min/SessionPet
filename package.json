@@ -6,12 +6,12 @@
   "author": "Session Pet contributors",
   "license": "MIT",
   "private": true,
-  "main": "main.js",
+  "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "demo": "electron . --demo",
     "test": "node --test",
-    "assets": "electron tools/assets.js && electron tools/icon.js",
+    "assets": "electron scripts/assets.js && electron scripts/icon.js",
     "dist": "electron-builder --win nsis"
   },
   "devDependencies": {
@@ -24,11 +24,8 @@
     "artifactName": "SessionPet-Setup-${version}.${ext}",
     "directories": { "output": "dist" },
     "files": [
-      "main.js",
-      "reader.js", "reader-codex.js", "reader-desktop.js", "reader-openbot.js", "reader-hooks.js",
-      "provider-hooks.js", "provider-hook.ps1", "session-policy.js", "git-branch.js",
       "src/**", "assets/tray.png", "assets/icon.png", "assets/skins/*.png", "!assets/skins/*@4x.png", "assets/basket/*.png",
-      "package.json"
+      "package.json", "LICENSE", "assets/LICENSE"
     ],
     "win": { "target": "nsis", "icon": "assets/icon.png" },
     "nsis": {

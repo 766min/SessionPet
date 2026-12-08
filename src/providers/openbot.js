@@ -1,5 +1,5 @@
 const path = require('node:path');
-const { RECENT_HISTORY_MS } = require('./session-policy');
+const { RECENT_HISTORY_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 
 const delegatedTurns = `
