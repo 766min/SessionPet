@@ -7,7 +7,8 @@ A small emoji over a busy pet shows the kind of work (🤔 thinking, ✏️ edit
 Click a pet to see what that session is doing.
 
 Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time:
-🐱 cat, 🐹 hamster, 🐥 chick, 🐶 dog, 🐵 monkey, 🐰 rabbit. Defaults:
+🐱 cat, 🐹 hamster, 🐥 chick, 🐶 dog, 🐵 monkey, 🐰 rabbit, 🦘 quokka, 🦫 capybara, 🐿️ squirrel.
+Every animal has several skins: colors, coat patterns, or something on its head (the capybara's yuzu, hot-spring towel or bird friend). Defaults:
 
 | LLM | Default pet |
 |---|---|
