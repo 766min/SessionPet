@@ -26,6 +26,15 @@ body {
 .cat canvas { width: 52px; height: 64px; image-rendering: pixelated; display: block; }
 .cat.basket canvas { width: 56px; height: 49px; }
 .cat:focus-visible canvas { filter: drop-shadow(0 0 2px var(--apricot)); }
+/* small emoji over the pet: what it is doing now (hidden while resting) */
+.act {
+  position: absolute; top: 0; right: 0; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; line-height: 1; pointer-events: none;
+  background: rgba(255, 255, 255, .92); box-shadow: 0 1px 3px rgba(74, 48, 48, .25);
+}
+.act[hidden] { display: none; }
+.act.wait { animation: beat 1s ease-in-out infinite; }
+@keyframes beat { 50% { transform: scale(1.18); } }
 .badge {
   position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 3px;
   font: 700 10px/16px "Consolas", monospace; text-align: center; color: #fff; background: var(--apricot-d);
@@ -52,6 +61,8 @@ body {
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(74, 48, 48, .3); }
 .dot.on { background: var(--run); box-shadow: 0 0 0 3px rgba(217, 105, 58, .2); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
+.dot.wait { background: #e64b6e; box-shadow: 0 0 0 3px rgba(230, 75, 110, .2); animation: pulse 1s ease-in-out infinite; }
+.waiting { margin: 0 0 4px; font-weight: 700; color: #c23a5c; }
 .branch code { font: 11px/1.4 "Consolas", monospace; background: rgba(74, 48, 48, .07); border-radius: 4px; padding: 0 4px; word-break: break-all; }
 .title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title i { font-style: normal; color: var(--run); font-weight: 800; margin: 0 1px; }

@@ -123,9 +123,15 @@
       if (open && L?.open) render();
       return;
     }
-    const w = s.state === 'working';
-    sprite.set(w ? 'working' : 'idle');
-    const label = `[${s.title}] ${w ? '작업 중' : '쉬는 중'}`;
+    const w = s.state === 'working', waiting = s.state === 'waiting';
+    sprite.set(waiting ? 'waiting' : w ? 'working' : 'idle');
+    // small emoji over the pet, so the current kind of work shows without opening the bubble
+    const act = $('act');
+    const emoji = waiting ? '💗' : w ? (KIND_EMOJI[s.current?.kind] || '🏃') : '';
+    act.hidden = !emoji;
+    if (act.textContent !== emoji) act.textContent = emoji;
+    act.classList.toggle('wait', waiting);
+    const label = `[${s.title}] ${waiting ? '나를 기다리는 중' : w ? `작업 중${s.current?.kind ? ` (${s.current.kind})` : ''}` : '쉬는 중'}`;
     catEl.title = label;
     catEl.setAttribute('aria-label', `${s.toolName || ''} ${label}. 눌러서 보기`);
     if (open && L && L.open) render();
@@ -142,6 +148,13 @@
   const KIND_EMOJI = {
     '생각': '🤔', '답변': '✍️', 'MCP': '🔌', '메모리': '🧠', '서버': '🖥️', '웹': '🌐', '수정': '✏️',
     '명령': '⌨️', '읽기': '📖', '검색': '🔍', '도우미': '🤝', '할 일': '📋', '스킬': '🧩', '대기': '⏳',
+  };
+  // why a session waits for the user (Claude Code's waitingFor values)
+  const WAIT_REASON = {
+    'input needed': '내 답이나 허락을 기다려요',
+    'dialog open': '확인 창에서 내 선택을 기다려요',
+    'goal proposal': '계획(목표) 확인을 기다려요',
+    'sandbox request': '권한 허락을 기다려요',
   };
   const row = (label, html, cls = '') => `<div class="kv ${cls}"><span class="k">${label}</span><span class="v">${html}</span></div>`;
 
@@ -186,13 +199,14 @@
   }
 
   function renderSession(s, back = '') {
-    const w = s.state === 'working', now = Date.now();
-    $('dot').className = 'dot ' + (w ? 'on' : '');
+    const waiting = s.state === 'waiting', w = s.state === 'working', now = Date.now();
+    $('dot').className = 'dot ' + (waiting ? 'wait' : w ? 'on' : '');
     $('title').innerHTML = `<i>[</i>${esc(s.title)}<i>]</i>`;
-    // status with an emoji: 🤔 thinking, ✍️ writing the answer, 🏃 working, 💤 resting
+    // status with an emoji: 💗 waiting for me, 🤔 thinking, ✍️ writing the answer, 🏃 working, 💤 resting
     const ck = s.current && s.current.kind;
-    const status = !w ? '💤 쉬는 중' : ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '🏃 작업 중';
-    $('meta').textContent = `${s.toolName ? s.toolName + ' · ' : ''}${status} · ${w ? `${ago(now - s.since)}째` : `${ago(now - s.since)} 전 끝남`}`;
+    const status = waiting ? '💗 나를 기다리는 중' : !w ? '💤 쉬는 중' : ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '🏃 작업 중';
+    const when = waiting ? `${ago(now - s.since)}째 기다림` : w ? `${ago(now - s.since)}째` : `${ago(now - s.since)} 전 끝남`;
+    $('meta').textContent = `${s.toolName ? s.toolName + ' · ' : ''}${status} · ${when}`;
     // finished steps (✓) and the current one (▸), each with a kind tag such as 생각 / MCP / 메모리 / 서버
     const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);
     const hist = (s.steps || []).map(norm);
@@ -201,11 +215,13 @@
     const done = last && last.text === cur.text && last.kind === cur.kind ? hist.slice(0, -1) : hist;
     const items = [...done.slice(s.note ? -1 : -2), cur];
     const stepHTML = items.map((t, i, a) => `<li class="${i === a.length - 1 ? 'cur' : ''}"><span class="tag" data-kind="${esc(t.kind)}">${KIND_EMOJI[t.kind] || '🔧'} ${esc(t.kind)}</span><span class="st">${esc(t.text)}</span></li>`).join('');
-    const nowHTML = (s.note ? `<p class="note">“${esc(s.note)}”</p>` : '') + (w ? `<ul class="steps">${stepHTML}</ul>` : '<span class="muted">💤 쉬는 중</span>');
+    const waitHTML = `<p class="waiting">💗 ${esc(WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요')}</p>`;
+    const nowHTML = (waiting ? waitHTML : '') + (s.note ? `<p class="note">“${esc(s.note)}”</p>` : '') +
+      (w ? `<ul class="steps">${stepHTML}</ul>` : waiting ? '' : '<span class="muted">💤 쉬는 중</span>');
     const model = s.model || s.tokens?.model;
     const html =
       row('Task', esc(s.prompt || '알 수 없음'), 'task') +
-      row(w ? 'Working' : 'Last', nowHTML, 'now') +
+      row(waiting ? 'Waiting' : w ? 'Working' : 'Last', nowHTML, 'now') +
       progressHTML(s) +
       tokensHTML(s) +
       (model ? row('Model', esc(model)) : '') +
