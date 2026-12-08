@@ -57,16 +57,16 @@ These cards show one pet per main conversation and the request, workspace, model
 
 ## What the bubble shows
 
-- **Header**: the session title, a status chip (working 12 min, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
+- **Header**: the session title, a status chip in English (🤔 thinking 12 min, ✍️ writing, working, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
 Below the header, each row has its label in a left column:
 
 - **NOW / WAIT / LAST**: the one thing to read first, in bold
-  - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …). Full paths are shortened to the file name. The two steps before it sit below in small grey text.
+  - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …), with the step kind in English after it. Full paths are shortened to the file name. The two steps before it sit below in small grey text.
   - WAIT (💗 pink): the session's last message and what it waits for. Claude Code reports questions and approvals. Codex and OpenBot support explicit questions recorded locally. Grok Build terminal reports permission prompts.
   - LAST (💤 resting): the session's last message
 - **TODO**: a bar and `3/5` (done/total), when the LLM keeps a to-do list
 - **TASK**: what you asked the session, up to three lines in grey, under a thin line
-- **Bottom line**: model, git branch, tokens used in the last request and folder. Hover the tokens for the input/output split, or the folder for its full path.
+- **Bottom line**: model, git branch, tokens used in the last request and the folder name only. Hover the tokens for the input/output split, or the folder for its full path.
 
 Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
 
