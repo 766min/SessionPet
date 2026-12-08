@@ -6,9 +6,27 @@ When Session Pet detects that a session needs your input, its pet keeps moving w
 A small emoji over a busy pet shows the kind of work (🤔 thinking, ✏️ editing, 🌐 web …).
 Click a pet to see what that session is doing.
 
-Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time:
-🐱 cat, 🐹 hamster, 🐥 chick, 🐶 dog, 🐵 monkey, 🐰 rabbit, 🦘 quokka, 🦫 capybara, 🐿️ squirrel.
-Every animal has several skins: colors, coat patterns, or something on its head (the capybara's yuzu, hot-spring towel or bird friend). Defaults:
+Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time.
+
+## Pets
+
+9 animals and 48 skins. Each strip shows the resting pose and the 4 working frames of the first skin.
+
+| Animal | Looks like | Skins | While working |
+|---|---|---|---|
+| 🐱 Cat | <img src="assets/skins/cat-apricot@4x.png" width="260" alt="cat"> | apricot, gray, black, tuxedo, tabby, pink | runs in place with fierce eyes |
+| 🐹 Hamster | <img src="assets/skins/hamster-golden@4x.png" width="260" alt="hamster"> | golden, gray, choco, cream, panda, sapphire | nibbles a sunflower seed |
+| 🐥 Chick | <img src="assets/skins/chick-yellow@4x.png" width="260" alt="chick"> | yellow, eggshell, fluffy, quail, rooster comb | flaps its wings and hops |
+| 🐶 Dog | <img src="assets/skins/dog-shiba@4x.png" width="260" alt="dog"> | shiba, husky, dalmatian, patched, bichon, poodle | pants, wags and stomps |
+| 🐵 Monkey | <img src="assets/skins/monkey-brown@4x.png" width="260" alt="monkey"> | brown, choco, golden, gray, snow monkey, pink | jumps with both arms up |
+| 🐰 Rabbit | <img src="assets/skins/rabbit-white@4x.png" width="260" alt="rabbit"> | white, cream, strawberry patch, spotted, dutch, choco | crouches, then leaps |
+| 🦘 Quokka | <img src="assets/skins/quokka-classic@4x.png" width="260" alt="quokka"> | classic, sand, cocoa, flower | sways and claps with a big smile |
+| 🦫 Capybara | <img src="assets/skins/capybara-plain@4x.png" width="260" alt="capybara"> | plain, yuzu, hot-spring towel, bird friend, dark brown | nods slowly and chews |
+| 🐿️ Squirrel | <img src="assets/skins/squirrel-chipmunk@4x.png" width="260" alt="squirrel"> | chipmunk, red, gray, flying | looks around, hops and flicks its tail |
+
+Every pet closes its eyes while resting and switches to 💗 heart eyes while waiting for you.
+
+Defaults:
 
 | LLM | Default pet |
 |---|---|
