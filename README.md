@@ -2,6 +2,8 @@
 
 Tiny pixel pets that live on your desktop, **one pet per LLM session**.
 A pet runs in place while its session is working and sits still while it rests.
+When a Claude Code session stops to ask you something, its pet keeps moving with 💗 heart eyes until you answer.
+A small emoji over a busy pet shows the kind of work (🤔 thinking, ✏️ editing, 🌐 web …).
 Click a pet to see what that session is doing.
 
 Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time:
@@ -27,12 +29,16 @@ Open Home again any time by clicking the cat icon in the taskbar tray.
 
 - **TASK**: what you asked the session
 - **WORKING**: recent steps, tagged by kind (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …)
+- **WAITING**: what the session waits for (your answer, a permission, a plan approval). Claude Code only
 - **LAST**: the session's last message, while it rests
 - **PROGRESS**: how many to-dos are left, when the LLM keeps a to-do list
 - **TOKENS**: tokens used in the last request
 - **MODEL**: the model the session runs on
 - **BRANCH**: the git branch of the session's folder
 - **FOLDER**: where the session works
+
+Sessions waiting for you come first, then working ones, then resting ones.
+A waiting session never moves to the basket, however long it waits.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
 
