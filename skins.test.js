@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const Skins = require('./renderer/skins');
+const Skins = require('./src/core/skins');
 
 const HEX = /^#[0-9a-f]{6}$/i;
 

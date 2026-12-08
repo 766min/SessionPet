@@ -10,7 +10,7 @@ body { display: flex; flex-direction: column; }
 .muted { color: var(--muted); font-size: 11.5px; }
 
 .top { display: flex; align-items: center; gap: 12px; padding: 18px 22px 10px; }
-.logo { width: 39px; height: 48px; background: url(../assets/skins/cat-apricot.png) 0 0 / 195px 48px no-repeat; image-rendering: pixelated; }
+.logo { width: 39px; height: 48px; background: url(../../../assets/skins/cat-apricot.png) 0 0 / 195px 48px no-repeat; image-rendering: pixelated; }
 h1 { margin: 0; font-size: 18px; letter-spacing: .01em; }
 .sub { margin: 2px 0 0; color: var(--soft); font-size: 12px; }
 

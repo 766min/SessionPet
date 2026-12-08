@@ -4,7 +4,7 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const Skins = require('../renderer/skins');
+const Skins = require('../src/core/skins');
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('-') && a !== '.' && !a.endsWith('sheet.js'));
 const out = args.pop();
@@ -15,8 +15,8 @@ app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   const rows = [];
   for (const animal of animals) for (const palette of Skins.paletteNames(animal)) {
-    const w = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, '..', 'preload.js') } });
-    try { await w.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { animal, palette } }); } catch { await new Promise((r) => setTimeout(r, 800)); }
+    const w = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, '..', 'src', 'preload', 'pet.js') } });
+    try { await w.loadFile(path.join(__dirname, '..', 'src', 'renderer', 'pet', 'index.html'), { query: { animal, palette } }); } catch { await new Promise((r) => setTimeout(r, 800)); }
     for (let k = 0; k < 20 && !(await w.webContents.executeJavaScript('!!window.PixelCat')); k++) await new Promise((r) => setTimeout(r, 100));
     rows.push(await w.webContents.executeJavaScript(`(() => {
       const F = [...PixelCat.frames.IDLE, ...PixelCat.frames.RUN, PixelCat.frames.WAIT[0]];

@@ -1,6 +1,6 @@
 // Desktop session pets: one pixel pet per session (by default Claude Code = cat, Codex = hamster,
 // OpenBot teammate = rabbit; the user can pick another animal per LLM on the home screen;
-// the table lives in renderer/skins.js), each in its own
+// the table lives in src/core/skins.js), each in its own
 // transparent, always-on-top window. A cat appears when a session opens and leaves
 // when it closes. Each cat gets its own color and its own speech bubble.
 const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell } = require('electron');
@@ -19,8 +19,8 @@ const DEMO_START = Date.now();
 const OPEN_W = 340, OPEN_H = 460;   // window size while the bubble is open
 const CAT_W = 56, CAT_H = 68;       // window size while closed (just the cat)
 const GAP = 64;                     // spacing between new cats
-// Tools differ only by skin; the one table lives in renderer/skins.js.
-const Skins = require('./renderer/skins');
+// Tools differ only by skin; the one table lives in src/core/skins.js.
+const Skins = require('./src/core/skins');
 const toolName = (tool) => Skins.tool(tool).name;
 const BASKET_ID = 'resting-basket';
 const posFile = () => path.join(app.getPath('userData'), 'positions.json');
@@ -116,7 +116,7 @@ function createPet(s) {
   const win = new BrowserWindow({
     width: CAT_W, height: CAT_H, transparent: true, frame: false, resizable: false, hasShadow: false, show: false,
     alwaysOnTop: true, skipTaskbar: true, maximizable: false, fullscreenable: false, backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'src', 'preload', 'pet.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.setAlwaysOnTop(true, 'floating');
   win.setVisibleOnAllWorkspaces(true);
@@ -127,7 +127,7 @@ function createPet(s) {
   const pet = { id: s.id, win, animal, palette, open: false, session: s, pos: { x, y } };
   pets.set(s.id, pet);
   if (!DEMO && !SHOT) savePetPlacement(pet);
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { animal, palette } });
+  win.loadFile(path.join(__dirname, 'src', 'renderer', 'pet', 'index.html'), { query: { animal, palette } });
   win.webContents.on('did-finish-load', () => { layout(pet); send(pet); win.showInactive(); });
   return pet;
 }
@@ -261,10 +261,10 @@ function openHome() {
   homeWin = new BrowserWindow({
     width: 480, height: 720, minWidth: 420, minHeight: 480, title: 'Session Pet', backgroundColor: '#fbf4ea',
     autoHideMenuBar: true, show: false, icon: path.join(__dirname, 'assets', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'home-preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'src', 'preload', 'home.js'), contextIsolation: true, nodeIntegration: false },
   });
   homeWin.setMenu(null);
-  homeWin.loadFile(path.join(__dirname, 'renderer', 'home.html'));
+  homeWin.loadFile(path.join(__dirname, 'src', 'renderer', 'home', 'home.html'));
   homeWin.once('ready-to-show', () => homeWin.show());
   homeWin.on('closed', () => { homeWin = null; });
 }

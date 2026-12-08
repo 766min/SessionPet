@@ -10,7 +10,7 @@
   function sprite(animal, palette, run) {
     const s = document.createElement('span');
     s.className = 'spr' + (run ? ' run' : '');
-    s.style.backgroundImage = `url(../assets/skins/${animal}-${palette}.png)`;
+    s.style.backgroundImage = `url(../../../assets/skins/${animal}-${palette}.png)`;
     s.setAttribute('aria-hidden', 'true');
     return s;
   }
@@ -53,7 +53,7 @@
         <label class="switch"><input type="checkbox" id="pv-${p.id}" ${p.enabled ? 'checked' : ''}><i></i><span class="sr">${esc(p.name)} 켜기</span></label>`;
       li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.enabled && p.working > 0));
       li.querySelectorAll('.sw i').forEach((i) => { i.style.background = i.dataset.c; });
-      li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../assets/skins/${i.dataset.skin}.png)`; });
+      li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../../../assets/skins/${i.dataset.skin}.png)`; });
       li.querySelector('input').addEventListener('change', async (e) => {
         const result = await window.home.set('provider:' + p.id, e.target.checked);
         $('provider-error').textContent = result.error || '';

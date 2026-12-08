@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'assets');
-const Skins = require('../renderer/skins');
+const Skins = require('../src/core/skins');
 // every animal and palette from the one skin table
 const SETS = Object.fromEntries(Object.entries(Skins.ANIMALS).map(([a, v]) => [a, Object.entries(v.palettes).map(([k, p]) => [k, p.label || k])]));
 const TITLE = Object.fromEntries(Object.entries(Skins.ANIMALS).map(([a, v]) => {
@@ -18,7 +18,7 @@ process.on('unhandledRejection', (e) => { console.log('ERR', e && e.stack); app.
 app.on('window-all-closed', () => {});
 
 async function page(file, query) {
-  const w = new BrowserWindow({ show: false, webPreferences: { preload: path.join(ROOT, 'preload.js') } });
+  const w = new BrowserWindow({ show: false, webPreferences: { preload: path.join(ROOT, 'src', 'preload', 'pet.js') } });
   try { await w.loadFile(file, { query }); } catch { await wait(800); }
   return w;
 }
@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
   // 1) skins: for each palette, a 1x strip (idle + 4 run) and colors
   const skins = {};
   for (const [animal, pals] of Object.entries(SETS)) for (const [palette] of pals) {
-    const w = await page(path.join(ROOT, 'renderer', 'index.html'), { animal, palette });
+    const w = await page(path.join(ROOT, 'src', 'renderer', 'pet', 'index.html'), { animal, palette });
     for (let k = 0; k < 30 && !(await w.webContents.executeJavaScript('!!window.PixelCat')); k++) await wait(100);
     const r = await w.webContents.executeJavaScript(`(() => {
       const F = [...PixelCat.frames.IDLE, ...PixelCat.frames.RUN], GW = PixelCat.GW, GH = PixelCat.GH;
