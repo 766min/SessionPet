@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { readDesktopSessions } = require('./reader-desktop');
+const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('./provider-hooks');
 const { isRecentSession, partitionSessions } = require('./session-policy');
 
 const DEMO = process.argv.includes('--demo');
@@ -30,6 +31,9 @@ const PROVIDERS = [
   { id: 'claude-code', dir: () => path.join(os.homedir(), '.claude'), probe: (d) => path.join(d, 'projects'), url: 'https://code.claude.com/docs' },
   { id: 'codex', dir: () => path.join(os.homedir(), '.codex'), probe: (d) => path.join(d, 'sessions'), url: 'https://github.com/openai/codex' },
   { id: 'openbot', dir: () => path.join(process.env.APPDATA || os.homedir(), 'OpenBot'), probe: (d) => path.join(d, 'openbot.db'), url: null },
+  ...Object.entries(HOOK_PROVIDERS).map(([id, { url }]) => ({
+    id, url, dir: () => path.dirname(configPath(id)), probe: () => configPath(id),
+  })),
 ].map((p) => ({ ...p, name: Skins.tool(p.id).name }));
 
 const palettesBySession = new Map();
@@ -37,7 +41,7 @@ const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
 let homeWin = null, lastAll = [];
-const enabled = (id) => settings.providers[id] !== false;
+const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : settings.providers[id] !== false;
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
 
 function load(file, fallback) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } }
@@ -226,8 +230,9 @@ function resetPositions() {
   save(posFile(), positions);
 }
 
-function homeState() {
+function homeState(error = null) {
   return {
+    error,
     version: app.getVersion(),
     packaged: app.isPackaged,
     openAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
@@ -236,7 +241,9 @@ function homeState() {
       return {
         id: p.id, name: p.name, animal, animalName: Skins.ANIMALS[animal].name, defaultAnimal: Skins.animalOf(p.id), url: p.url, dir,
         found: fs.existsSync(p.probe(dir)), enabled: enabled(p.id), palettes: Skins.paletteNames(animal),
+        usesHook: Object.hasOwn(HOOK_PROVIDERS, p.id),
         sessions: mine.length, working: mine.filter((s) => s.state === 'working').length,
+        waiting: mine.filter((s) => s.state === 'waiting').length,
       };
     }),
   };
@@ -302,7 +309,20 @@ app.whenReady().then(() => {
 
   ipcMain.handle('home:get', () => homeState());
   ipcMain.handle('home:set', (_e, key, value) => {
-    if (key.startsWith('provider:')) { settings.providers[key.slice(9)] = !!value; save(cfgFile(), settings); tick(); }
+    if (key.startsWith('provider:')) {
+      const id = key.slice(9);
+      if (!PROVIDERS.some((p) => p.id === id)) return homeState();
+      if (Object.hasOwn(HOOK_PROVIDERS, id)) {
+        if (DEMO) return homeState('데모에서는 실제 도구 설정을 바꿀 수 없어요.');
+        try { configureHook(id, !!value); } catch {
+          return homeState('연결 설정을 저장하지 못했어요. 설정 파일 형식과 쓰기 권한을 확인해 주세요.');
+        }
+      } else {
+        settings.providers[id] = !!value;
+        save(cfgFile(), settings);
+      }
+      tick();
+    }
     else if (key.startsWith('animal:')) {
       const id = key.slice(7);
       if (PROVIDERS.some((p) => p.id === id) && Object.prototype.hasOwnProperty.call(Skins.ANIMALS, value)) {

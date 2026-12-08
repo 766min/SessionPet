@@ -98,7 +98,8 @@ function addStep(st, step) {
   if (st.steps.length > 4) st.steps.shift();
 }
 function apply(st, o) {
-  if (!o.isSidechain && (o.type === 'user' || o.type === 'assistant')) {
+  if (o.isSidechain) return;
+  if (o.type === 'user' || o.type === 'assistant') {
     st.cwd ||= o.cwd;
     st.entrypoint ||= o.entrypoint;
     st.lastActivity = Math.max(st.lastActivity || 0, Date.parse(o.timestamp) || 0);
@@ -106,14 +107,14 @@ function apply(st, o) {
     if (o.type === 'assistant' && o.message?.model && o.message.model !== '<synthetic>') st.model = o.message.model;
   }
   const message = o.message;
-  if (o.type === 'user' && !o.isMeta && !o.isCompactSummary && !o.isSidechain) {
+  if (o.type === 'user' && !o.isMeta && !o.isCompactSummary) {
     const content = typeof message?.content === 'string' ? [{ type: 'text', text: message.content }] : message?.content;
     if (Array.isArray(content) && !content.some((c) => c.type === 'tool_result') &&
         content.some((c) => c.type === 'text' && c.text?.trim() && !/^\s*</.test(c.text))) {
       st.tokenMessages = new Map();
     }
   }
-  if (st.tokenMessages && o.type === 'assistant' && !o.isSidechain && message?.id && message.usage && message.model !== '<synthetic>') {
+  if (st.tokenMessages && o.type === 'assistant' && message?.id && message.usage && message.model !== '<synthetic>') {
     const { input_tokens: fresh, cache_creation_input_tokens: written = 0, cache_read_input_tokens: cached = 0,
       output_tokens: output } = message.usage;
     if ([fresh, written, cached, output].every(Number.isSafeInteger)) {

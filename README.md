@@ -2,7 +2,7 @@
 
 Tiny pixel pets that live on your desktop, **one pet per LLM session**.
 A pet runs in place while its session is working and sits still while it rests.
-When a Claude Code session stops to ask you something, its pet keeps moving with 💗 heart eyes until you answer.
+When Session Pet detects that a session needs your input, its pet keeps moving with 💗 heart eyes until the request is resolved.
 A small emoji over a busy pet shows the kind of work (🤔 thinking, ✏️ editing, 🌐 web …).
 Click a pet to see what that session is doing.
 
@@ -15,6 +15,9 @@ Every animal has several skins: colors, coat patterns, or something on its head 
 | Claude Code | 🐱 cat |
 | Codex | 🐹 hamster |
 | OpenBot | 🐰 rabbit |
+| Grok Build (terminal) | 🐿️ squirrel |
+| Gemini (Antigravity) | 🐶 dog |
+| Cursor / Grok Build (desktop) | 🐵 monkey |
 
 > **Beta.** Windows only for now.
 
@@ -26,16 +29,24 @@ Every animal has several skins: colors, coat patterns, or something on its head 
 
 Open Home again any time by clicking the cat icon in the taskbar tray.
 
+### Connect Grok Build, Antigravity or Cursor
+
+Turn on the relevant card in **Home**, then send a new request in the tool. Restart the tool if its hooks have not reloaded. Cursor and its successor, Grok Build desktop, share one card. The Grok Build terminal has a separate card. The Gemini card covers Google Antigravity App and IDE, which share hook settings with Antigravity CLI. Consumer Grok and Gemini chat are outside these integrations.
+
+These cards show one pet per main conversation and the request, workspace, model and latest tool name when the source supplies them. Grok Build terminal shows heart eyes on a reported permission prompt. Cursor / Grok Build desktop and Antigravity show working and resting states. These hooks do not collect token counts, to-do progress or full replies.
+
 ## What the bubble shows
 
 - **Header**: the session title, a status chip (working 12 min, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
 - **TASK**: what you asked the session, up to three lines
 - **Now card**: the one thing to read first, in large type
   - working: the current step with its kind (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …). Full paths are shortened to the file name. The two steps before it sit below in small grey text.
-  - waiting (pink card): what the session waits for (your answer, a permission, a plan approval) and its last message.
+  - waiting (pink card): what the session waits for and its last message. Claude Code reports questions and approvals. Codex and OpenBot support explicit questions recorded locally. Grok Build terminal reports permission prompts.
   - resting: the session's last message
 - **Progress**: how many to-dos are left, when the LLM keeps a to-do list
 - **Bottom line**: model, git branch, tokens used in the last request and folder. Hover the tokens for the input/output split, or the folder for its full path.
+
+Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
 
 Sessions waiting for you come first, then working ones, then resting ones.
 A waiting session never moves to the basket, however long it waits.
@@ -44,14 +55,17 @@ Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they re
 
 ## Privacy
 
-Session Pet only **reads local files** on your computer. It sends nothing over the network.
+Session Pet keeps session data on your computer. It sends nothing over the network.
 
 | LLM | What it reads |
 |---|---|
 | Claude Code | `~/.claude/sessions`, `~/.claude/projects` |
 | Codex | `~/.codex/sessions`, `~/.codex/session_index.jsonl` |
 | OpenBot | `%APPDATA%/OpenBot/openbot.db` (read-only) |
-| All | `.git/HEAD` of each session's folder, for the branch name |
+| Claude Code, Codex, OpenBot | `.git/HEAD` of each session's folder, for the branch name |
+| Grok Build, Antigravity, Cursor | Hook records in `%LOCALAPPDATA%/SessionPet/hooks` |
+
+Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. The handler stores session IDs, state, timestamps and short request text, folder, model and tool names. Turning off the card stops recording. Existing local records stay on disk, and the app displays up to 24 hours of recent activity from these integrations.
 
 ## Develop
 

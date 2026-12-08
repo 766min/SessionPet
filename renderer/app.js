@@ -149,12 +149,13 @@
     '생각': '🤔', '답변': '✍️', 'MCP': '🔌', '메모리': '🧠', '서버': '🖥️', '웹': '🌐', '수정': '✏️',
     '명령': '⌨️', '읽기': '📖', '검색': '🔍', '도우미': '🤝', '할 일': '📋', '스킬': '🧩', '대기': '⏳',
   };
-  // why a session waits for the user (Claude Code's waitingFor values)
+  // why a session waits for the user
   const WAIT_REASON = {
     'input needed': '내 답이나 허락을 기다려요',
     'dialog open': '확인 창에서 내 선택을 기다려요',
     'goal proposal': '계획(목표) 확인을 기다려요',
     'sandbox request': '권한 허락을 기다려요',
+    permission: '권한 허락을 기다려요',
   };
   // full paths are long; inside a step only the file name matters
   const shortPath = (t) => String(t ?? '').replace(/(?:[A-Za-z]:)?[\\/]?(?:[^\\/\s]+[\\/])+([^\\/\s]+)/g, '$1');

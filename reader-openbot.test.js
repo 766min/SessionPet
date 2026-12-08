@@ -18,14 +18,15 @@ test('OpenBot owns session identity and activity state even when Codex supplies 
     CREATE TABLE projection_provider_sessions (id, external_session_id, model);
     CREATE TABLE projection_agent_threads (thread_id, archived_at);
     CREATE TABLE projection_thread_messages (thread_id, turn_id, author, ordinal, item_type, message_json);
-    CREATE TABLE agent_usage_records (agent_id, turn_id, tokens_json);
+    CREATE TABLE agent_usage_records (agent_id, turn_id, session_id, tokens_json);
     INSERT INTO projection_agents VALUES ('agent', '{"name":"Builder"}');
     INSERT INTO projection_threads VALUES ('chat', 'agent', 'Release', 'turn');
     INSERT INTO projection_provider_sessions VALUES ('provider', 'real-session', 'example-model');
     INSERT INTO agent_usage_records VALUES
-      ('agent', 'turn', '{"uncachedInput":10,"cachedInput":20,"cacheCreation":3,"output":4}'),
-      ('agent', 'turn', '{"uncachedInput":2,"cachedInput":4,"output":1}'),
-      ('agent', 'old-turn', '{"uncachedInput":500,"output":200}');
+      ('agent', 'turn', 'provider', '{"uncachedInput":10,"cachedInput":20,"cacheCreation":3,"output":4}'),
+      ('agent', 'turn', 'provider', '{"uncachedInput":2,"cachedInput":4,"output":1}'),
+      ('agent', 'turn', 'child-provider', '{"uncachedInput":500,"output":200}'),
+      ('agent', 'old-turn', 'provider', '{"uncachedInput":500,"output":200}');
     INSERT INTO projection_thread_messages VALUES ('chat','turn','user',1,NULL,'{"text":"Prepare release"}');
     INSERT INTO projection_thread_messages VALUES ('chat','turn','assistant',2,'plan',
       '{"plan":{"steps":[{"step":"Run tests","status":"in_progress"},{"step":"Build","status":"completed"}]}}');
@@ -40,6 +41,16 @@ test('OpenBot owns session identity and activity state even when Codex supplies 
   assert.equal(active.prompt, 'Prepare release');
   assert.deepEqual(active.progress, { done: 1, total: 2, current: 'Run tests' });
   assert.deepEqual(active.tokens, { input: 39, cached: 24, output: 5, model: 'example-model' });
+
+  db.prepare("INSERT INTO projection_thread_messages VALUES ('chat','turn','assistant',3,'question_prompt',?)")
+    .run(JSON.stringify({ createdAt: now, questionPrompt: { requestId: 'question' } }));
+  const [waiting] = readOpenBotSessions(providers, file);
+  assert.equal(waiting.state, 'waiting');
+  assert.equal(waiting.waitingFor, 'input needed');
+  assert.equal(waiting.since, Date.parse(now));
+  db.exec(`UPDATE projection_thread_messages SET message_json =
+    json_set(message_json, '$.questionPrompt.resolution', json('{"status":"answered"}')) WHERE item_type = 'question_prompt'`);
+  assert.equal(readOpenBotSessions(providers, file)[0].state, 'working');
 
   db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ?").run(now);
   const [idle] = readOpenBotSessions(providers, file);
@@ -66,23 +77,42 @@ test('agents answering the same channel share one chick', (t) => {
     CREATE TABLE projection_provider_sessions (id, external_session_id, model);
     CREATE TABLE projection_agent_threads (thread_id, archived_at);
     CREATE TABLE projection_thread_messages (thread_id, turn_id, author, ordinal, item_type, message_json);
-    CREATE TABLE agent_usage_records (agent_id, turn_id, tokens_json);
+    CREATE TABLE agent_usage_records (agent_id, turn_id, session_id, tokens_json);
     CREATE TABLE projection_channels (channel_id, channel_json);
-    CREATE TABLE projection_channel_assignments (channel_id, assignment_json);
+    CREATE TABLE projection_channel_assignments (channel_id, assignment_json, task_id);
+    CREATE TABLE projection_channel_tasks (task_id, task_json);
     INSERT INTO projection_agents VALUES ('a', '{"name":"BackEnd"}'), ('b', '{"name":"Frontend"}'), ('c', '{"name":"Solo"}');
-    INSERT INTO projection_threads VALUES ('t1','a','Team','u1'), ('t2','b','Team','u2'), ('t3','c','Chat','u3');
-    INSERT INTO projection_turns VALUES ('t1','u1','running','2026-12-08T01:00:00Z',NULL,NULL),
-      ('t2','u2','running','2026-12-08T01:00:05Z',NULL,NULL), ('t3','u3','running','2026-12-08T01:00:09Z',NULL,NULL);
-    INSERT INTO agent_usage_records VALUES ('a','u1','{"uncachedInput":10,"output":1}'), ('b','u2','{"uncachedInput":5,"output":2}');
+    INSERT INTO projection_threads VALUES ('t1','a','Team','u1'), ('t2','b','Team','u2'), ('t3','c','Chat','u3'),
+      ('t4','c','Delegated','u4');
+    INSERT INTO projection_provider_sessions VALUES ('p1','real-1',NULL), ('p2','real-2',NULL), ('p4','real-4',NULL);
+    INSERT INTO projection_turns VALUES ('t1','u1','running','2026-12-08T01:00:00Z',NULL,'p1'),
+      ('t2','u2','running','2026-12-08T01:00:05Z',NULL,'p2'), ('t3','u3','running','2026-12-08T01:00:09Z',NULL,NULL),
+      ('t4','u4','running','2026-12-08T01:00:10Z',NULL,'p4');
+    INSERT INTO agent_usage_records VALUES ('a','u1','p1','{"uncachedInput":10,"output":1}'),
+      ('b','u2','p2','{"uncachedInput":5,"output":2}'), ('c','u4','p4','{"uncachedInput":500,"output":200}');
     INSERT INTO projection_channels VALUES ('ch', '{"name":"Team"}');
-    INSERT INTO projection_channel_assignments VALUES ('ch','{"turnId":"u1"}'), ('ch','{"turnId":"u2"}');
+    INSERT INTO projection_channel_tasks VALUES ('parent','{"parentTaskId":null}'), ('child','{"parentTaskId":"parent"}');
+    INSERT INTO projection_channel_assignments VALUES ('ch','{"turnId":"u1"}','parent'),
+      ('ch','{"turnId":"u2"}','parent'), ('ch','{"turnId":"u4"}','child');
+    INSERT INTO projection_thread_messages VALUES
+      ('t4','u4','user',1,NULL,'{"text":"Delegated prompt"}'),
+      ('t4','u4','assistant',2,'question_prompt','{"questionPrompt":{"requestId":"delegated-question"}}');
   `);
   const list = readOpenBotSessions([], file);
   assert.equal(list.length, 2);
   const team = list.find((s) => s.id === 'openbot:channel:ch');
   assert.equal(team.title, 'Team · BackEnd, Frontend');
+  assert.equal(team.state, 'working');
+  assert.equal(team.prompt, null);
   assert.deepEqual(team.tokens, { input: 15, cached: 0, output: 3, model: null });
   assert.ok(list.find((s) => s.id === 'openbot:t3'));
+
+  db.exec(`INSERT INTO projection_thread_messages VALUES
+    ('t2','u2','assistant',1,'question_prompt','{"questionPrompt":{"requestId":"question"}}')`);
+  const waitingTeam = readOpenBotSessions([], file).find((s) => s.id === team.id);
+  assert.equal(waitingTeam.state, 'waiting');
+  assert.deepEqual(waitingTeam.tokens, team.tokens);
+  db.exec("UPDATE projection_thread_messages SET message_json = json_set(message_json, '$.questionPrompt.resolution', json('{}'))");
 
   db.exec(`
     UPDATE projection_turns SET status = 'completed' WHERE turn_id = 'u1';

@@ -50,6 +50,13 @@ test('reads active work from the transcript and keeps parallel tools active unti
   usage('a', 2, 12, 2);
   append('user', result('local'));
   usage('b', 4, 0, 7);
+  append('assistant', { type: 'text', text: 'Main answer' });
+  for (const [type, message] of [
+    ['user', { content: 'Child prompt' }],
+    ['assistant', { id: 'child', usage: { input_tokens: 100, output_tokens: 100 }, content: [{ type: 'text', text: 'Child answer' }] }],
+  ]) fs.appendFileSync(log, JSON.stringify({ type, isSidechain: true, message }) + '\n');
+  assert.equal(readSessions()[0].prompt, 'Run tests');
+  assert.equal(readSessions()[0].note, 'Main answer');
   assert.deepEqual(readSessions()[0].tokens, { input: 24, cached: 12, output: 9 });
   append('user', { type: 'text', text: 'Run tests' });
   assert.equal(readSessions()[0].tokens, null);
@@ -61,6 +68,11 @@ test('reads active work from the transcript and keeps parallel tools active unti
   }) + '\n');
   closed('closed-session', 'claude-vscode');
   closed('managed-by-openbot', 'openbot');
+  const subagents = path.join(project, 'example', 'subagents');
+  fs.mkdirSync(subagents, { recursive: true });
+  fs.writeFileSync(path.join(subagents, 'agent-child.jsonl'), JSON.stringify({
+    type: 'user', cwd: 'work', timestamp, message: { content: 'Child prompt' },
+  }) + '\n');
   const history = readSessions({ includeHistory: true });
   assert.deepEqual(history.map((s) => s.id), ['example', 'closed-session']);
   assert.equal(history[1].state, 'idle');

@@ -24,11 +24,30 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
     append(id, 'event_msg', { type: 'task_started' });
   }
   append('direct', 'event_msg', { type: 'item_completed', item: { type: 'UserMessage', content: [{ text: 'Run tests' }] } });
+  append('child', 'session_meta', { id: 'child', cwd: home,
+    source: { subagent: { thread_spawn: { parent_thread_id: 'direct', depth: 1 } } } });
+  append('child', 'event_msg', { type: 'task_started' });
+  append('child', 'event_msg', { type: 'task_complete', last_agent_message: 'Child answer' });
+  append('child-marker', 'session_meta', { id: 'child-marker', cwd: home, thread_source: 'subagent' });
+  assert.deepEqual(readCodexSessions().map((s) => s.id).sort(), ['codex:direct', 'codex:managed']);
 
   let byProvider = new Map(readCodexSessions().map((s) => [s.tool, s]));
   assert.equal(byProvider.get('codex').prompt, 'Run tests');
   assert.equal(byProvider.get('codex').state, 'working');
   assert.equal(byProvider.get('openbot').state, 'working');
+  append('direct', 'response_item', { type: 'function_call', name: 'request_user_input', call_id: 'question' });
+  append('direct', 'response_item', { type: 'function_call_output', call_id: 'unrelated' });
+  const waiting = readCodexSessions().find((s) => s.tool === 'codex');
+  assert.equal(waiting.state, 'waiting');
+  assert.equal(waiting.waitingFor, 'input needed');
+  assert.equal(waiting.since, now.getTime());
+  append('direct', 'response_item', { type: 'function_call_output', call_id: 'question' });
+  assert.equal(readCodexSessions().find((s) => s.tool === 'codex').state, 'working');
+  append('direct', 'response_item', { type: 'function_call', name: 'request_user_input', call_id: 'cancelled' });
+  append('direct', 'event_msg', { type: 'turn_aborted' });
+  assert.equal(readCodexSessions().find((s) => s.tool === 'codex').state, 'idle');
+  append('direct', 'event_msg', { type: 'task_started' });
+  assert.equal(readCodexSessions().find((s) => s.tool === 'codex').state, 'working');
   const count = (total, input, cached, output) => append('direct', 'event_msg', { type: 'token_count', info: {
     total_token_usage: { total_tokens: total },
     last_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output },
@@ -36,9 +55,11 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
   count(12, 10, 8, 2);
   count(12, 10, 8, 2);
   count(17, 4, 0, 1);
-  append('direct', 'event_msg', { type: 'task_complete' });
+  append('direct', 'event_msg', { type: 'task_complete', last_agent_message: 'Main answer' });
   byProvider = new Map(readCodexSessions().map((s) => [s.tool, s]));
   assert.equal(byProvider.get('codex').state, 'idle');
+  assert.equal(byProvider.get('codex').prompt, 'Run tests');
+  assert.equal(byProvider.get('codex').note, 'Main answer');
   assert.deepEqual(byProvider.get('codex').tokens, { input: 14, cached: 8, output: 3 });
   assert.equal(byProvider.get('openbot').state, 'working');
   append('direct', 'event_msg', { type: 'task_started' });

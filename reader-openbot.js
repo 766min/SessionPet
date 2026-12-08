@@ -2,10 +2,18 @@ const path = require('node:path');
 const { RECENT_HISTORY_MS } = require('./session-policy');
 const { branchOf } = require('./git-branch');
 
-const sessions = `
+const delegatedTurns = `
+  SELECT json_extract(a.assignment_json, '$.turnId') turnId
+  FROM projection_channel_assignments a
+  JOIN projection_channel_tasks task ON task.task_id = a.task_id
+  WHERE json_extract(task.task_json, '$.parentTaskId') IS NOT NULL
+    AND json_type(a.assignment_json, '$.turnId') = 'text'
+`;
+const sessions = (delegated) => `
+  WITH delegated_turns AS (${delegated})
   SELECT t.thread_id id, t.title, v.started_at startedAt,
          v.completed_at completedAt, v.status = 'running' AS working,
-         v.turn_id turnId, t.agent_id agentId, p.external_session_id providerSession, p.model,
+         v.turn_id turnId, t.agent_id agentId, p.id providerSessionId, p.external_session_id providerSession, p.model,
          json_extract(a.agent_json, '$.name') agent,
          json_extract(a.agent_json, '$.hiddenAt') IS NOT NULL hidden,
          json_extract(a.agent_json, '$.workspacePath') workspace,
@@ -14,13 +22,22 @@ const sessions = `
           ORDER BY m.ordinal DESC LIMIT 1) prompt,
          (SELECT json_extract(m.message_json, '$.plan.steps') FROM projection_thread_messages m
           WHERE m.thread_id = t.thread_id AND m.turn_id = v.turn_id AND m.item_type = 'plan'
-          ORDER BY m.ordinal DESC LIMIT 1) plan
+          ORDER BY m.ordinal DESC LIMIT 1) plan,
+         (SELECT coalesce(json_extract(m.message_json, '$.createdAt'), v.started_at)
+          FROM projection_thread_messages m
+          WHERE v.status = 'running' AND m.thread_id = t.thread_id AND m.turn_id = v.turn_id
+            AND m.item_type = 'question_prompt'
+            AND json_type(m.message_json, '$.questionPrompt.requestId') = 'text'
+            AND json_extract(m.message_json, '$.questionPrompt.resolution') IS NULL
+          ORDER BY m.ordinal LIMIT 1) waitingAt
   FROM projection_threads t
   JOIN projection_agents a ON a.agent_id = t.agent_id
   JOIN projection_turns v ON v.turn_id = coalesce(
     (SELECT active.turn_id FROM projection_turns active
-     WHERE active.turn_id = t.active_turn_id AND active.thread_id = t.thread_id AND active.status = 'running'),
+     WHERE active.turn_id = t.active_turn_id AND active.thread_id = t.thread_id AND active.status = 'running'
+       AND active.turn_id NOT IN (SELECT turnId FROM delegated_turns)),
     (SELECT recent.turn_id FROM projection_turns recent WHERE recent.thread_id = t.thread_id
+       AND recent.turn_id NOT IN (SELECT turnId FROM delegated_turns)
      ORDER BY recent.started_at DESC, recent.turn_id DESC LIMIT 1)
   )
   LEFT JOIN projection_provider_sessions p ON p.id = v.provider_session_id
@@ -34,7 +51,7 @@ const usageForTurn = `
            + coalesce(json_extract(tokens_json, '$.cacheCreation'), 0)) input,
          sum(coalesce(json_extract(tokens_json, '$.cachedInput'), 0)) cached,
          sum(coalesce(json_extract(tokens_json, '$.output'), 0)) output
-  FROM agent_usage_records WHERE agent_id = ? AND turn_id = ?
+  FROM agent_usage_records WHERE agent_id = ? AND turn_id = ? AND session_id = ?
 `;
 // A channel request runs one turn per member agent; they share the channel.
 const channelForTurn = `
@@ -46,7 +63,9 @@ const channelForTurn = `
 // One chick per channel: members working on it are listed, tokens summed.
 function mergeChannel(list, name) {
   if (list.length === 1) return { ...list[0], title: short([name, list[0].agent].filter(Boolean).join(' · '), 60) };
-  const first = [...list].sort((a, b) => a.since - b.since)[0];
+  const first = [...list].sort((a, b) =>
+    Number(b.state === 'waiting') - Number(a.state === 'waiting') || a.since - b.since
+  )[0];
   const sum = (k) => list.reduce((n, s) => n + (s.tokens?.[k] || 0), 0);
   const withTokens = list.filter((s) => s.tokens);
   return {
@@ -83,20 +102,24 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
     try { usage = db.prepare(usageForTurn); } catch {} // Older OpenBot databases may lack usage records.
     let channelOf;
     try { channelOf = db.prepare(channelForTurn); } catch {} // Older databases have no channels.
+    let sessionRows;
+    try { sessionRows = db.prepare(sessions(delegatedTurns)); }
+    catch { sessionRows = db.prepare(sessions('SELECT NULL AS turnId WHERE 0')); }
     const providers = new Map(providerSessions.map((s) => [s.id.replace(/^codex:/, ''), s]));
     const now = Date.now();
-    const rows = db.prepare(sessions).all(new Date(now - RECENT_HISTORY_MS).toISOString()).flatMap((row) => {
+    const rows = sessionRows.all(new Date(now - RECENT_HISTORY_MS).toISOString()).flatMap((row) => {
       const channel = channelOf?.get(row.turnId) || null;
       if (row.hidden && !channel) return [];
       const provider = providers.get(row.providerSession);
       const cwd = provider?.cwd || row.workspace || '';
-      const current = row.working ? (provider?.current || { kind: '생각', text: '작업 진행 중' }) : null;
+      const state = row.waitingAt ? 'waiting' : row.working ? 'working' : 'idle';
+      const current = state === 'working' ? (provider?.current || { kind: '생각', text: '작업 진행 중' }) : null;
       const title = row.title && row.title !== row.agent ? [row.agent, row.title].filter(Boolean).join(' · ') : row.agent;
-      const tokens = usage?.get(row.agentId, row.turnId);
-      const since = Date.parse(row.working ? row.startedAt : row.completedAt) || now;
+      const tokens = usage?.get(row.agentId, row.turnId, row.providerSessionId);
+      const since = Date.parse(row.waitingAt || (row.working ? row.startedAt : row.completedAt)) || now;
       return [{
         id: `openbot:${row.id}`, tool: 'openbot', title: short(title || 'OpenBot', 60), cwd,
-        project: path.basename(cwd), state: row.working ? 'working' : 'idle',
+        project: path.basename(cwd), state, waitingFor: state === 'waiting' ? 'input needed' : null,
         branch: provider?.branch || branchOf(cwd, now), model: row.model || provider?.model || null,
         since, lastActivity: provider?.lastActivity ? Math.max(since, provider.lastActivity) : since,
         startedAt: Date.parse(row.startedAt) || null, current, activity: current?.text || null,
@@ -115,8 +138,8 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
       channels.get(s.channel.channelId).push(s);
     }
     for (const [channelId, list] of channels) {
-      const working = list.filter((s) => s.state === 'working');
-      const shown = working.length ? working : [[...list].sort((a, b) => b.since - a.since)[0]];
+      const active = list.filter((s) => s.state !== 'idle');
+      const shown = active.length ? active : [[...list].sort((a, b) => b.since - a.since)[0]];
       out.push({ ...mergeChannel(shown, list[0].channel.name), id: `openbot:channel:${channelId}` });
     }
     return out.map(({ agent, channel, ...s }) => s);

@@ -80,6 +80,7 @@ function apply(st, o, t) {
   const p = o.payload || {};
   st.lastActivity = Math.max(st.lastActivity || 0, t || 0);
   if (o.type === 'session_meta') {
+    st.subagent ||= p.source?.subagent != null || p.thread_source === 'subagent';
     st.id = p.id || p.session_id; st.cwd = p.cwd; st.originator = p.originator; st.startedAt = Date.parse(p.timestamp) || t;
     return;
   }
@@ -105,9 +106,11 @@ function apply(st, o, t) {
     }
     // shortcut: if the turn start is outside the initial log tail, wait for the next turn.
     if (p.type === 'task_started') {
+      st.inputRequests?.clear();
       st.tokens = null;
       st.sawTurnStart = true;
     }
+    if (!st.working) st.inputRequests?.clear();
     if (p.type === 'token_count' && p.info?.last_token_usage) {
       const { input_tokens: input, cached_input_tokens: cached = 0, output_tokens: output } = p.info.last_token_usage;
       const total = p.info.total_token_usage?.total_tokens;
@@ -122,8 +125,15 @@ function apply(st, o, t) {
     }
     return;
   }
+  if (o.type !== 'response_item') return;
+  if (p.type === 'function_call' && p.name === 'request_user_input' && typeof p.call_id === 'string' && p.call_id) {
+    st.inputRequests ??= new Map();
+    st.inputRequests.set(p.call_id, t);
+  } else if (p.type === 'function_call_output') {
+    st.inputRequests?.delete(p.call_id);
+  }
   // plan updates (Codex's to-do list), either as a direct call or inside a code-mode script
-  if (o.type === 'response_item' && (p.type === 'function_call' || p.type === 'custom_tool_call')) {
+  if (p.type === 'function_call' || p.type === 'custom_tool_call') {
     let plan = null;
     if (p.name === 'update_plan') { try { plan = JSON.parse(p.arguments).plan; } catch {} }
     else if (typeof p.input === 'string' && p.input.includes('update_plan')) {
@@ -150,6 +160,7 @@ function read(file) {
     st.offset = Math.max(0, size - TAIL); st.skipFirst = st.offset > 0;
     files.set(file, st);
   }
+  if (st.subagent) return null;
   if (size > st.offset) {
     const fd = fs.openSync(file, 'r'); const buf = Buffer.alloc(size - st.offset);
     fs.readSync(fd, buf, 0, buf.length, st.offset); fs.closeSync(fd);
@@ -162,7 +173,7 @@ function read(file) {
       try { const o = JSON.parse(line); apply(st, o, Date.parse(o.timestamp) || Date.now()); } catch {}
     }
   }
-  return st;
+  return st.subagent ? null : st;
 }
 
 function threadNames() {
@@ -229,6 +240,7 @@ function readCodexSessions() {
     const st = read(full);
     if (!st || !st.id) continue;
     const working = st.working && now - (st.lastActivity || mtime) < STALE_MIN * 60000;
+    const waitingSince = st.working ? st.inputRequests?.values().next().value : null;
     const isBot = st.originator === 'openbot';
     const thread = (names[st.id] || '').replace(/^OpenBot\s*·\s*/, '');
     const title = isBot ? (agentName(st.cwd) || thread || 'OpenBot') : (thread || st.prompt || path.basename(st.cwd || ''));
@@ -238,10 +250,11 @@ function readCodexSessions() {
       title: short(title, 40),
       project: path.basename(st.cwd || ''),
       cwd: st.cwd,
-      state: working ? 'working' : 'idle',
+      state: waitingSince ? 'waiting' : working ? 'working' : 'idle',
+      waitingFor: waitingSince ? 'input needed' : null,
       branch: branchOf(st.cwd, now),
       model: st.model || null,
-      since: (st.working && !working ? st.lastActivity : st.since) || st.startedAt || mtime,
+      since: waitingSince || (st.working && !working ? st.lastActivity : st.since) || st.startedAt || mtime,
       lastActivity: Math.max(st.lastActivity || 0, st.since || 0, mtime),
       startedAt: st.startedAt,
       activity: working ? (st.cur?.text || '생각하는 중') : null,

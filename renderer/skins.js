@@ -7,9 +7,9 @@
     'claude-code': { name: 'Claude Code', animal: 'cat' },
     codex: { name: 'Codex', animal: 'hamster' },
     openbot: { name: 'OpenBot', animal: 'rabbit' },
-    // proposed for the next LLMs; they get pets once a reader for them exists
-    gemini: { name: 'Gemini CLI', animal: 'dog' },
-    cursor: { name: 'Cursor', animal: 'monkey' },
+    grok: { name: 'Grok Build (터미널)', animal: 'squirrel' },
+    gemini: { name: 'Gemini · Antigravity', animal: 'dog' },
+    cursor: { name: 'Cursor / Grok Build (데스크톱)', animal: 'monkey' },
   };
   // Palettes in the order new pets get them. W body, S shade, P main color, p dark main color.
   const ANIMALS = {

@@ -16,10 +16,15 @@
   }
 
   function status(p) {
+    if (p.usesHook && !p.enabled) return '<span class="st off">○ 연결하려면 스위치를 켜세요</span>';
+    if (p.usesHook && !p.sessions) return '<span class="st on">● 설정됨 · 앱에서 새 요청을 보내세요</span>';
     if (!p.found) return `<span class="st off">○ 이 컴퓨터에서 못 찾았어요</span>`;
     if (!p.enabled) return `<span class="st off">○ 꺼짐</span>`;
     if (!p.sessions) return `<span class="st on">● 연결됨 · 열린 세션 없음</span>`;
-    return `<span class="st on">● 연결됨 · 세션 ${p.sessions}개${p.working ? ` · <b>🏃 ${p.working}개 작업 중</b>` : ' · 💤 모두 쉬는 중'}</span>`;
+    const states = [];
+    if (p.waiting) states.push(`<b>💗 ${p.waiting}개 응답 대기</b>`);
+    if (p.working) states.push(`<b>🏃 ${p.working}개 작업 중</b>`);
+    return `<span class="st on">● 연결됨 · 세션 ${p.sessions}개 · ${states.join(' · ') || '💤 모두 쉬는 중'}</span>`;
   }
 
   let last = null;
@@ -46,7 +51,11 @@
       li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.enabled && p.working > 0));
       li.querySelectorAll('.sw i').forEach((i) => { i.style.background = i.dataset.c; });
       li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../assets/skins/${i.dataset.skin}.png)`; });
-      li.querySelector('input').addEventListener('change', async (e) => render(await window.home.set('provider:' + p.id, e.target.checked)));
+      li.querySelector('input').addEventListener('change', async (e) => {
+        const result = await window.home.set('provider:' + p.id, e.target.checked);
+        $('provider-error').textContent = result.error || '';
+        render(result);
+      });
       li.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', async () => {
         if (b.dataset.animal !== p.animal) render(await window.home.set('animal:' + p.id, b.dataset.animal));
       }));
@@ -54,7 +63,7 @@
     }
     const more = document.createElement('li');
     more.className = 'card more';
-    more.innerHTML = `<div class="pic plus" aria-hidden="true">+</div><div class="info"><b>다른 LLM</b><span class="muted">Gemini CLI, Cursor 같은 다른 도구는 아직 없어요. GitHub에 요청해 주세요.</span></div>`;
+    more.innerHTML = `<div class="pic plus" aria-hidden="true">+</div><div class="info"><b>다른 LLM</b><span class="muted">다른 도구 연동은 GitHub에 요청해 주세요.</span></div>`;
     ul.append(more);
     ul.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => window.home.openFolder(b.dataset.open)));
     ul.querySelectorAll('[data-url]').forEach((b) => b.addEventListener('click', () => window.home.openLink(b.dataset.url)));

@@ -25,7 +25,8 @@
     "directories": { "output": "dist" },
     "files": [
       "main.js", "preload.js", "home-preload.js",
-      "reader.js", "reader-codex.js", "reader-desktop.js", "reader-openbot.js", "session-policy.js", "git-branch.js",
+      "reader.js", "reader-codex.js", "reader-desktop.js", "reader-openbot.js", "reader-hooks.js",
+      "provider-hooks.js", "provider-hook.ps1", "session-policy.js", "git-branch.js",
       "renderer/**", "assets/tray.png", "assets/icon.png", "assets/skins/*.png", "!assets/skins/*@4x.png", "assets/basket/*.png",
       "package.json"
     ],
