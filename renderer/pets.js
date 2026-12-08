@@ -205,6 +205,7 @@
     if (g[sy] && (g[sy][5] === 'W' || g[sy][5] === 'P')) g[sy][5] = 'H';
 
     const oy = Math.round(cy) - 15;
+    const base = face === 'wait' ? g.map((row) => row.slice()) : null; // the face before eyes are drawn
     const dark = new Set(C.dark || []);
     const put = (list, c) => list.forEach(([x, y]) => {
       const Y = y + oy;
@@ -310,6 +311,20 @@
         put([[10, 16], [11, 16], [12, 16]], 'O'); put([[10, 17], [11, 17], [12, 17]], 'o'); // open beak
       }
     }
+    // waiting for the user: same motion, but the eyes turn into hearts that beat (red, pink, red, pink).
+    // First wipe the working eyes, brows, the cat's anger mark and sweat, then draw the hearts.
+    if (face === 'wait') {
+      const wipe = new Set(['k', 'w', 'Y', 'R', 'D', 'd']);
+      const zones = [[4, 18, 11, 15], [15, 17, 8, 10], [19, 20, 11, 13]];
+      for (const [x0, x1, y0, y1] of zones) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const Y = y + oy;
+        if (g[Y] && wipe.has(g[Y][x])) g[Y][x] = base[Y][x];
+      }
+      const heart = (x) => [[x + 1, 12], [x + 3, 12], [x, 13], [x + 1, 13], [x + 2, 13], [x + 3, 13], [x + 4, 13],
+        [x + 1, 14], [x + 2, 14], [x + 3, 14], [x + 2, 15]];
+      put([...heart(4), ...heart(14)], f % 2 ? 'T' : 'R');
+      put([[5, 12], [15, 12]], 'w');                                   // shine
+    }
     // monkey "우끼끼": arms go up above the head, left, both, right, both
     if (ANIMAL === 'monkey' && working) {
       const ys = Math.round(cy) + 1, yt = Math.round(top) - 2;
@@ -347,9 +362,9 @@
   const IDLE = [frame({ face: 'idle' }, 0)];
   const DL = [[1, 1, 'u'], [2, 1, 'u'], [0, 2, 'U'], [1, 3, 'U']];
   const DR = [[23, 1, 'u'], [24, 1, 'u'], [25, 2, 'U'], [24, 3, 'U']];
-  const W = { face: 'work' };
   // Each animal has its own working motion: 4 frames and how long each one shows (ms).
-  const MOTIONS = {
+  // The same motion is used while waiting for the user, only with heart eyes (face 'wait').
+  const motions = (face) => { const W = { face }; return {
     // cat and monkey: run in place, legs take turns (the monkey throws its arms up on top of it)
     run: [
       [frame({ ...W, legs: [2, 0], squash: -0.2, tail: -1, f: 0 }, 0, DL.slice(0, 2)), 83],
@@ -385,9 +400,11 @@
       [frame({ ...W, legs: [1, 1], tail: 1.6, f: 2 }, 0), 100],
       [frame({ ...W, legs: [1, 2], squash: 0.25, tail: 0, f: 3 }, -1), 100],
     ],
-  };
-  const motion = MOTIONS[ANIMAL] || MOTIONS.run;
+  }; };
+  const pick = (face) => { const m = motions(face); return m[ANIMAL] || m.run; };
+  const motion = pick('work'), waitMotion = pick('wait');
   const RUN = motion.map(([cv]) => cv), MS = motion.map(([, ms]) => ms);
+  const WAIT = waitMotion.map(([cv]) => cv);
 
   function Sprite(canvas) {
     const ctx = canvas.getContext('2d');
@@ -398,8 +415,9 @@
       set(s) {
         if (s === state) return;
         state = s; clearTimeout(timer); timer = null; i = 0;
-        const next = () => { draw(RUN[i]); timer = setTimeout(() => { i = (i + 1) % RUN.length; next(); }, MS[i]); };
-        if (s === 'working') next();
+        const frames = s === 'waiting' ? WAIT : RUN;
+        const next = () => { draw(frames[i]); timer = setTimeout(() => { i = (i + 1) % frames.length; next(); }, MS[i]); };
+        if (s === 'working' || s === 'waiting') next();
         else draw(IDLE[0]);
       },
       get state() { return state; }
@@ -407,5 +425,5 @@
     api.set('idle');
     return api;
   }
-  window.PixelCat = { Sprite, GW, GH, animal: ANIMAL, frames: { IDLE, RUN }, palettes: PALETTES };
+  window.PixelCat = { Sprite, GW, GH, animal: ANIMAL, frames: { IDLE, RUN, WAIT }, palettes: PALETTES };
 })();
