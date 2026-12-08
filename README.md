@@ -100,7 +100,19 @@ npm test
 npm run dist       # builds dist/SessionPet-Setup-<version>.exe
 ```
 
-Pixel art is drawn in code (`renderer/pets.js`, `renderer/basket.js`). `npm run assets` re-exports the PNG skins and icon.
+Screen code lives under `src/`:
+
+```text
+src/
+  core/skins.js        the one table of tools, animals and colors (used by main and the pages)
+  preload/pet.js       the bridge between a pet window and the main process
+  preload/home.js      the bridge for the Home window
+  renderer/pet/        the pet window: pet, emoji, bubble (index.html, app.js, style.css)
+  renderer/home/       the Home window
+  renderer/art/        pixel art drawn in code (pets.js, basket.js)
+```
+
+Pages only talk to the main process through the preload bridges. `npm run assets` re-exports the PNG skins and icon from the pixel art.
 
 ## License
 
