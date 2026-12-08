@@ -27,7 +27,11 @@ Open Home again any time by clicking the cat icon in the taskbar tray.
 
 - **TASK**: what you asked the session
 - **WORKING**: recent steps, tagged by kind (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …)
+- **LAST**: the session's last message, while it rests
 - **PROGRESS**: how many to-dos are left, when the LLM keeps a to-do list
+- **TOKENS**: tokens used in the last request
+- **MODEL**: the model the session runs on
+- **BRANCH**: the git branch of the session's folder
 - **FOLDER**: where the session works
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
@@ -41,6 +45,7 @@ Session Pet only **reads local files** on your computer. It sends nothing over t
 | Claude Code | `~/.claude/sessions`, `~/.claude/projects` |
 | Codex | `~/.codex/sessions`, `~/.codex/session_index.jsonl` |
 | OpenBot | `%APPDATA%/OpenBot/openbot.db` (read-only) |
+| All | `.git/HEAD` of each session's folder, for the branch name |
 
 ## Develop
 
