@@ -4,3 +4,10 @@ shots/
 *.log
 # personal: local agent id -> name map
 agents.json
+# internal notes, design specs and QA stay off the public repo
+internal/
+# signing keys and secrets
+*.pfx
+*.p12
+*.pem
+.env*

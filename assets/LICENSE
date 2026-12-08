@@ -1,0 +1,18 @@
+Session Pet characters and pixel art
+Copyright (c) 2026 766min
+
+The Session Pet characters (cat, hamster, chick, dog, monkey, rabbit, quokka,
+capybara, squirrel), their skins, the basket and the app icon are licensed under
+Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0):
+https://creativecommons.org/licenses/by-nc/4.0/
+
+This covers:
+  - every image in this assets/ folder
+  - the sprite drawings in src/renderer/art/ (pets.js, basket.js)
+
+You may use, share and adapt them for non-commercial purposes, with credit to
+"Session Pet by 766min" and a link to https://github.com/766min/SessionPet.
+Selling them, or using them in a paid product or service, needs written permission.
+
+All other code in this repository is MIT licensed (see ../LICENSE).
+Versions published before this file was added remain under their original licence.

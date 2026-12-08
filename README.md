@@ -100,20 +100,21 @@ npm test
 npm run dist       # builds dist/SessionPet-Setup-<version>.exe
 ```
 
-Screen code lives under `src/`:
+Code lives under `src/`, split by layer. Imports only point one way: renderer → preload → main → providers → core, and `test/layers.test.js` fails if that breaks.
 
 ```text
 src/
-  core/skins.js        the one table of tools, animals and colors (used by main and the pages)
-  preload/pet.js       the bridge between a pet window and the main process
-  preload/home.js      the bridge for the Home window
-  renderer/pet/        the pet window: pet, emoji, bubble (index.html, app.js, style.css)
-  renderer/home/       the Home window
-  renderer/art/        pixel art drawn in code (pets.js, basket.js)
+  core/        rules only: session state, 3-hour basket, skin table and skin order
+  providers/   one reader per LLM tool (claude, codex, openbot, hooks/ for Grok Build, Antigravity, Cursor)
+  main/        Electron main process: windows, tray, settings
+  preload/     the only bridge between pages and the main process
+  renderer/    pet/, home/, art/ (pixel art drawn in code)
 ```
 
-Pages only talk to the main process through the preload bridges. `npm run assets` re-exports the PNG skins and icon from the pixel art.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). `npm run assets` re-exports the PNG skins and icon from the pixel art.
 
 ## License
 
-MIT
+- **Code**: [MIT](LICENSE). Use it, change it, ship it.
+- **Characters and pixel art**: [CC BY-NC 4.0](assets/LICENSE). Free for non-commercial use with credit.
+- **Name and logo**: see [TRADEMARKS.md](TRADEMARKS.md).
