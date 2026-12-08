@@ -5,12 +5,13 @@
 //           read incrementally for the current step and the to-do list (progress).
 //
 // Output (also the contract a backend service can serve instead):
-// [{ id, tool, title, project, cwd, state: 'working'|'idle', since, startedAt,
+// [{ id, tool, title, project, cwd, state: 'working'|'idle', branch, model, since, startedAt,
 //    activity, prompt, progress: { done, total, current } | null }]
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { RECENT_HISTORY_MS } = require('./session-policy');
+const { branchOf } = require('./git-branch');
 
 const HOME = path.join(os.homedir(), '.claude');
 const SESS_DIR = path.join(HOME, 'sessions');
@@ -101,6 +102,8 @@ function apply(st, o) {
     st.cwd ||= o.cwd;
     st.entrypoint ||= o.entrypoint;
     st.lastActivity = Math.max(st.lastActivity || 0, Date.parse(o.timestamp) || 0);
+    if (o.gitBranch && o.gitBranch !== 'HEAD') st.branch = o.gitBranch;
+    if (o.type === 'assistant' && o.message?.model && o.message.model !== '<synthetic>') st.model = o.message.model;
   }
   const message = o.message;
   if (o.type === 'user' && !o.isMeta && !o.isCompactSummary && !o.isSidechain) {
@@ -260,6 +263,8 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       cwd: s.cwd,
       state: working ? 'working' : 'idle',
       since,
+      branch: st.branch || branchOf(s.cwd),
+      model: st.model || null,
       lastActivity: Math.max(since, st.lastActivity || 0),
       startedAt: s.startedAt,
       activity: current?.text || null,
@@ -280,6 +285,7 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       const since = st.lastActivity || mtimeMs;
       out.push({ id, tool: 'claude-code', title: short(st.title || st.prompt || path.basename(st.cwd), 40),
         project: path.basename(st.cwd), cwd: st.cwd, state: 'idle', since, lastActivity: since,
+        branch: st.branch || branchOf(st.cwd), model: st.model || null,
         prompt: st.prompt || null, note: st.note || null, steps: [], progress: progressOf(st), tokens: tokensOf(st.tokenMessages) });
       seen.add(id);
     }

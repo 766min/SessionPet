@@ -13,6 +13,7 @@ const SESS = path.join(ROOT, 'sessions');
 const INDEX = path.join(ROOT, 'session_index.jsonl');
 const STATE_DB = path.join(ROOT, 'state_5.sqlite');
 const { RECENT_HISTORY_MS } = require('./session-policy');
+const { branchOf } = require('./git-branch');
 const STALE_MIN = 20;       // a "working" turn with no log writes for 20 minutes is treated as stopped
 const TAIL = 1024 * 1024;
 
@@ -82,6 +83,7 @@ function apply(st, o, t) {
     st.id = p.id || p.session_id; st.cwd = p.cwd; st.originator = p.originator; st.startedAt = Date.parse(p.timestamp) || t;
     return;
   }
+  if (o.type === 'turn_context') { if (p.model) st.model = p.model; return; }
   if (o.type === 'event_msg') {
     if (p.type === 'task_started') { st.working = true; st.since = t; st.steps = []; st.note = null; st.cur = { kind: '생각', text: '요청 읽고 생각하는 중' }; }
     else if (p.type === 'task_complete' || p.type === 'turn_aborted') { st.working = false; st.since = t; st.cur = null; if (p.last_agent_message) st.note = short(p.last_agent_message, 240); }
@@ -237,6 +239,8 @@ function readCodexSessions() {
       project: path.basename(st.cwd || ''),
       cwd: st.cwd,
       state: working ? 'working' : 'idle',
+      branch: branchOf(st.cwd, now),
+      model: st.model || null,
       since: (st.working && !working ? st.lastActivity : st.since) || st.startedAt || mtime,
       lastActivity: Math.max(st.lastActivity || 0, st.since || 0, mtime),
       startedAt: st.startedAt,

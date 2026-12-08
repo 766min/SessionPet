@@ -1,5 +1,6 @@
 const path = require('node:path');
 const { RECENT_HISTORY_MS } = require('./session-policy');
+const { branchOf } = require('./git-branch');
 
 const sessions = `
   SELECT t.thread_id id, t.title, v.started_at startedAt,
@@ -96,6 +97,7 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
       return [{
         id: `openbot:${row.id}`, tool: 'openbot', title: short(title || 'OpenBot', 60), cwd,
         project: path.basename(cwd), state: row.working ? 'working' : 'idle',
+        branch: provider?.branch || branchOf(cwd, now), model: row.model || provider?.model || null,
         since, lastActivity: provider?.lastActivity ? Math.max(since, provider.lastActivity) : since,
         startedAt: Date.parse(row.startedAt) || null, current, activity: current?.text || null,
         prompt: short(row.prompt, 320) || provider?.prompt || null,
