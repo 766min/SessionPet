@@ -23,6 +23,22 @@ test('every palette gives the full set of colours', () => {
   }
 });
 
+test('every animal and skin can be shown on the home screen', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const [animal, a] of Object.entries(Skins.ANIMALS)) {
+    assert.ok(a.name && a.emoji, `${animal} has a name and an emoji`);
+    for (const [name, p] of Object.entries(a.palettes)) {
+      assert.ok(p.label, `${animal}/${name} has a label`);
+      assert.ok(fs.existsSync(path.join(__dirname, 'assets', 'skins', `${animal}-${name}.png`)), `${animal}-${name}.png exists (npm run assets)`);
+    }
+  }
+});
+
+test('a removed skin falls back to the first one', () => {
+  assert.deepEqual(Skins.colors('chick', 'lavender'), Skins.colors('chick', 'yellow'));
+});
+
 test('a picked animal overrides the default; a missing or bad pick falls back', () => {
   assert.equal(Skins.animalFor('codex', { codex: 'monkey' }), 'monkey');
   assert.equal(Skins.animalFor('codex', { 'claude-code': 'dog' }), 'hamster');
