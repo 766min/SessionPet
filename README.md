@@ -26,6 +26,8 @@ Each LLM gets its own animal. Pick it on the **Home** screen, and change it any 
 
 Every pet closes its eyes while resting and switches to 💗 heart eyes while waiting for you.
 
+Skins are given in table order, not at random. A new session gets the least-worn skin, so once every skin is in use the round starts again from the first one. A session keeps its skin until it ends, unless you pick another animal for its LLM.
+
 Defaults:
 
 | LLM | Default pet |

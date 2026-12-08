@@ -83,7 +83,7 @@ function freeSpot() {
 
 function savePetPlacement(pet) {
   delete positions[pet.id];
-  positions[pet.id] = { ...pet.pos, palette: pet.palette };
+  positions[pet.id] = { ...pet.pos, animal: pet.animal, palette: pet.palette };
   const basket = positions[BASKET_ID];
   positions = Object.fromEntries(Object.entries(positions).filter(([id]) => id !== BASKET_ID).slice(-40));
   if (basket) positions[BASKET_ID] = basket;
@@ -92,13 +92,19 @@ function savePetPlacement(pet) {
 
 function sessionPalette(id, animal) {
   const list = Skins.paletteNames(animal);
-  const saved = palettesBySession.get(id)?.palette || positions[id]?.palette;
+  // keep a session's skin only while it wears the same animal: "gray" names a cat, a hamster and a monkey skin
+  const mine = (skin) => skin?.animal === animal && skin.palette;
+  const saved = mine(palettesBySession.get(id)) || mine(positions[id]);
   if (list.includes(saved)) {
     palettesBySession.set(id, { animal, palette: saved });
     return saved;
   }
-  const used = new Set([...palettesBySession.values()].filter((skin) => skin.animal === animal).map((skin) => skin.palette));
-  const palette = list.find((color) => !used.has(color)) || list[used.size % list.length];
+  // the least-worn skin in table order: unused skins first, then the round starts again from skin 1
+  const worn = new Map(list.map((color) => [color, 0]));
+  for (const skin of palettesBySession.values()) {
+    if (skin.animal === animal && worn.has(skin.palette)) worn.set(skin.palette, worn.get(skin.palette) + 1);
+  }
+  const palette = list.reduce((best, color) => (worn.get(color) < worn.get(best) ? color : best), list[0]);
   palettesBySession.set(id, { animal, palette });
   return palette;
 }
