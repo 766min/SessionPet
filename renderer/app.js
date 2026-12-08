@@ -164,9 +164,8 @@
   function progressHTML(s) {
     const p = s.progress;
     if (!p || !p.total) return '';
-    const left = p.total - p.done;
     const pct = Math.round((p.done / p.total) * 100);
-    return `<div class="pg"><span class="bar"><i data-pct="${pct}"></i></span><b>${left === 0 ? '모두 완료' : `${p.total}개 중 ${left}개 남음`}</b></div>`;
+    return `<span class="lbl">TODO</span><div class="pg" title="할 일 ${p.total}개 중 ${p.done}개 끝"><span class="bar"><i data-pct="${pct}"></i></span><span class="frac">${p.done}<small>/${p.total}</small></span></div>`;
   }
 
   const formatTokens = new Intl.NumberFormat('ko-KR');
@@ -218,22 +217,28 @@
       : `${ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '작업 중'} ${ago(now - s.since)}`;
     $('meta').innerHTML = `<span class="chip ${waiting ? 'wait' : w ? 'run' : ''}">${esc(status)}</span>${esc(s.toolName || '')}`;
 
-    // "now" card: the one thing to read first. Earlier steps sit under it, small and grey.
+    // NOW row: the one thing to read first. Earlier steps sit under it, small and grey.
     const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);
     const say = (t) => (t.kind === '웹' ? t.text : shortPath(t.text));
     const hist = (s.steps || []).map(norm);
     const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: '생각하는 중' });
     const last = hist[hist.length - 1];
     const done = last && last.text === cur.text && last.kind === cur.kind ? hist.slice(0, -1) : hist;
-    let card;
-    if (waiting) card = `<div class="nowc wait"><div class="k2">💗 ${esc(WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요')}</div>${s.note ? `<div class="txt">${esc(s.note)}</div>` : ''}</div>`;
-    else if (w) card = `<div class="nowc"><div class="k2">${KIND_EMOJI[cur.kind] || '🔧'} 지금 · ${esc(cur.kind)}</div><div class="txt">${esc(say(cur))}</div></div>`;
-    else card = `<div class="nowc rest"><div class="k2">💤 쉬는 중 · 마지막 말</div><div class="txt">${esc(s.note || '기록 없음')}</div></div>`;
-    const histHTML = w && done.length ? `<ul class="hist">${done.slice(-2).reverse().map((t) =>
-      `<li><span>${KIND_EMOJI[t.kind] || '🔧'}</span><span>${esc(say(t))}</span></li>`).join('')}</ul>` : '';
+    const step = (t) => `<span class="em">${KIND_EMOJI[t.kind] || '🔧'}</span>`;
+    let nowRow;
+    if (waiting) {
+      const reason = WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요';
+      nowRow = `<span class="lbl wait">WAIT</span><div><div class="now wait"><span class="em">💗</span>${esc(s.note || reason)}</div>${s.note ? `<ul class="hist"><li><span></span><span>${esc(reason)}</span></li></ul>` : ''}</div>`;
+    } else if (w) {
+      const histHTML = done.length ? `<ul class="hist">${done.slice(-2).reverse().map((t) =>
+        `<li><span>${KIND_EMOJI[t.kind] || '🔧'}</span><span>${esc(say(t))}</span></li>`).join('')}</ul>` : '';
+      nowRow = `<span class="lbl run">NOW</span><div><div class="now">${step(cur)}${esc(say(cur))}<span class="k">${esc(cur.kind)}</span></div>${histHTML}</div>`;
+    } else {
+      nowRow = `<span class="lbl">LAST</span><div class="now rest"><span class="em">💤</span>${esc(s.note || '기록 없음')}</div>`;
+    }
     const html =
-      `<div class="sec"><p class="lbl">TASK</p><p class="task">${esc(s.prompt || '알 수 없음')}</p></div>` +
-      card + histHTML + progressHTML(s) + footHTML(s);
+      `<div class="rows">${nowRow}${progressHTML(s)}<span class="sep"></span>` +
+      `<span class="lbl">TASK</span><p class="task">${esc(s.prompt || '알 수 없음')}</p></div>` + footHTML(s);
     if (isBasket) updateBody(back + html);
     else $('body').innerHTML = html;
     $('body').querySelectorAll('.bar i').forEach((i) => { i.style.width = i.dataset.pct + '%'; });
