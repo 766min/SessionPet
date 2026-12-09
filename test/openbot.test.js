@@ -71,6 +71,7 @@ test('agents answering the same channel share one chick', (t) => {
   const file = path.join(dir, 'openbot.db');
   const db = new DatabaseSync(file);
   t.after(() => { db.close(); fs.unlinkSync(file); fs.rmdirSync(dir); });
+  const now = new Date().toISOString();
   db.exec(`
     CREATE TABLE projection_threads (thread_id, agent_id, title, active_turn_id);
     CREATE TABLE projection_agents (agent_id, agent_json);
@@ -86,9 +87,9 @@ test('agents answering the same channel share one chick', (t) => {
     INSERT INTO projection_threads VALUES ('t1','a','Team','u1'), ('t2','b','Team','u2'), ('t3','c','Chat','u3'),
       ('t4','c','Delegated','u4');
     INSERT INTO projection_provider_sessions VALUES ('p1','real-1',NULL), ('p2','real-2',NULL), ('p4','real-4',NULL);
-    INSERT INTO projection_turns VALUES ('t1','u1','running','2026-12-08T01:00:00Z',NULL,'p1'),
-      ('t2','u2','running','2026-12-08T01:00:05Z',NULL,'p2'), ('t3','u3','running','2026-12-08T01:00:09Z',NULL,NULL),
-      ('t4','u4','running','2026-12-08T01:00:10Z',NULL,'p4');
+    INSERT INTO projection_turns VALUES ('t1','u1','running','${new Date(Date.now() - 1000).toISOString()}',NULL,'p1'),
+      ('t2','u2','running','${now}',NULL,'p2'), ('t3','u3','running','${now}',NULL,NULL),
+      ('t4','u4','running','${now}',NULL,'p4');
     INSERT INTO agent_usage_records VALUES ('a','u1','p1','{"uncachedInput":10,"output":1}',0.25),
       ('b','u2','p2','{"uncachedInput":5,"output":2}',0.5), ('c','u4','p4','{"uncachedInput":500,"output":200}',9);
     INSERT INTO projection_channels VALUES ('ch', '{"name":"Team"}');
@@ -125,6 +126,20 @@ test('agents answering the same channel share one chick', (t) => {
   assert.deepEqual(remaining.map(({ id, state }) => ({ id, state })), [
     { id: 'openbot:channel:ch', state: 'working' },
   ]);
+
+  db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ? WHERE turn_id = 'u2'").run(now);
+  const [delegated] = readOpenBotSessions([], file);
+  assert.equal(delegated.id, team.id);
+  assert.equal(delegated.state, 'working');
+  assert.equal(delegated.prompt, 'Delegated prompt');
+
+  db.exec("UPDATE projection_turns SET started_at = '2020-01-01T00:00:00Z' WHERE turn_id = 'u4'");
+  assert.equal(readOpenBotSessions([], file)[0].state, 'idle');
+  db.prepare("INSERT INTO projection_thread_messages VALUES ('t4','u4','assistant',3,'plan',?)")
+    .run(JSON.stringify({ createdAt: now }));
+  assert.equal(readOpenBotSessions([], file)[0].state, 'working');
+  db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ? WHERE turn_id = 'u4'").run(now);
+  assert.equal(readOpenBotSessions([], file)[0].state, 'idle');
 });
 
 test('an interrupted turn in a channel thread stays with the channel chick', (t) => {

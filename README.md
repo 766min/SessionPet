@@ -68,11 +68,11 @@ Below the header, each row has its label in a left column:
 - **TASK**: what you asked the session, up to three lines in grey, under a thin line
 - **Bottom line**: model, git branch, new tokens used in the last request and the folder name only. New tokens leave out cache reads (the same conversation read again at every step). OpenBot pets add an estimated cost, such as `약 $0.37`: the price at API rates, not what a subscription or free plan pays. Hover the tokens for the input/output/cache split, or the folder for its full path.
 
-Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
+Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel has one pet, which also tracks active delegated work when the directly assigned agents stop.
 
 Sessions waiting for you come first, then working ones, then resting ones.
-A session that rests for 20 minutes moves to the basket, and leaves it 3 hours after its last activity.
-A waiting session never moves to the basket, however long it waits.
+A session that rests for 20 minutes moves to the basket. The app hides any session after 3 hours without recorded activity.
+A waiting session stays on the desktop until it resumes or expires.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
 
