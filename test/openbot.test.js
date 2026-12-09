@@ -40,7 +40,8 @@ test('OpenBot owns session identity and activity state even when Codex supplies 
   assert.equal(active.state, 'working');
   assert.equal(active.prompt, 'Prepare release');
   assert.deepEqual(active.progress, { done: 1, total: 2, current: 'Run tests' });
-  assert.deepEqual(active.tokens, { input: 39, cached: 24, output: 5, model: 'example-model' });
+  // an older database without a cost column still reads tokens; cost is unknown
+  assert.deepEqual(active.tokens, { input: 39, cached: 24, output: 5, costUsd: null, model: 'example-model' });
 
   db.prepare("INSERT INTO projection_thread_messages VALUES ('chat','turn','assistant',3,'question_prompt',?)")
     .run(JSON.stringify({ createdAt: now, questionPrompt: { requestId: 'question' } }));
@@ -77,7 +78,7 @@ test('agents answering the same channel share one chick', (t) => {
     CREATE TABLE projection_provider_sessions (id, external_session_id, model);
     CREATE TABLE projection_agent_threads (thread_id, archived_at);
     CREATE TABLE projection_thread_messages (thread_id, turn_id, author, ordinal, item_type, message_json);
-    CREATE TABLE agent_usage_records (agent_id, turn_id, session_id, tokens_json);
+    CREATE TABLE agent_usage_records (agent_id, turn_id, session_id, tokens_json, estimated_cost_usd);
     CREATE TABLE projection_channels (channel_id, channel_json);
     CREATE TABLE projection_channel_assignments (channel_id, assignment_json, task_id);
     CREATE TABLE projection_channel_tasks (task_id, task_json);
@@ -88,8 +89,8 @@ test('agents answering the same channel share one chick', (t) => {
     INSERT INTO projection_turns VALUES ('t1','u1','running','2026-12-08T01:00:00Z',NULL,'p1'),
       ('t2','u2','running','2026-12-08T01:00:05Z',NULL,'p2'), ('t3','u3','running','2026-12-08T01:00:09Z',NULL,NULL),
       ('t4','u4','running','2026-12-08T01:00:10Z',NULL,'p4');
-    INSERT INTO agent_usage_records VALUES ('a','u1','p1','{"uncachedInput":10,"output":1}'),
-      ('b','u2','p2','{"uncachedInput":5,"output":2}'), ('c','u4','p4','{"uncachedInput":500,"output":200}');
+    INSERT INTO agent_usage_records VALUES ('a','u1','p1','{"uncachedInput":10,"output":1}',0.25),
+      ('b','u2','p2','{"uncachedInput":5,"output":2}',0.5), ('c','u4','p4','{"uncachedInput":500,"output":200}',9);
     INSERT INTO projection_channels VALUES ('ch', '{"name":"Team"}');
     INSERT INTO projection_channel_tasks VALUES ('parent','{"parentTaskId":null}'), ('child','{"parentTaskId":"parent"}');
     INSERT INTO projection_channel_assignments VALUES ('ch','{"turnId":"u1"}','parent'),
@@ -104,7 +105,8 @@ test('agents answering the same channel share one chick', (t) => {
   assert.equal(team.title, 'Team · BackEnd, Frontend');
   assert.equal(team.state, 'working');
   assert.equal(team.prompt, null);
-  assert.deepEqual(team.tokens, { input: 15, cached: 0, output: 3, model: null });
+  // members on different models are added up in money
+  assert.deepEqual(team.tokens, { input: 15, cached: 0, output: 3, costUsd: 0.75, model: null });
   assert.ok(list.find((s) => s.id === 'openbot:t3'));
 
   db.exec(`INSERT INTO projection_thread_messages VALUES

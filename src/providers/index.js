@@ -1,5 +1,5 @@
 const { readSessions: readClaudeSessions } = require('./claude');
-const { readCodexSessions } = require('./codex');
+const { readCodexSessions, readCodexLimits } = require('./codex');
 const { readOpenBotSessions } = require('./openbot');
 const { readHookSessions } = require('./hooks/reader');
 
@@ -16,4 +16,15 @@ function readDesktopSessions() {
   ));
 }
 
-module.exports = { readDesktopSessions };
+// Account plan limits per tool id (null when the tool does not report them).
+// The home screen asks every second, so the logs are read at most every 30 seconds.
+let limitsCache = { at: 0, value: null };
+function readPlanLimits(now = Date.now()) {
+  if (limitsCache.value && now - limitsCache.at < 30000) return limitsCache.value;
+  let codex = null;
+  try { codex = readCodexLimits(now); } catch {}
+  limitsCache = { at: now, value: { 'claude-code': null, codex, openbot: null } };
+  return limitsCache.value;
+}
+
+module.exports = { readDesktopSessions, readPlanLimits };

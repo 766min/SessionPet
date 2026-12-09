@@ -13,6 +13,7 @@ const SESS = path.join(ROOT, 'sessions');
 const INDEX = path.join(ROOT, 'session_index.jsonl');
 const STATE_DB = path.join(ROOT, 'state_5.sqlite');
 const { RECENT_HISTORY_MS } = require('../core/session-policy');
+const { normalizeLimits } = require('../core/usage-limits');
 const { branchOf } = require('./git-branch');
 const STALE_MIN = 20;       // a "working" turn with no log writes for 20 minutes is treated as stopped
 const TAIL = 1024 * 1024;
@@ -52,7 +53,7 @@ function itemStep(it) {
     case 'CommandExecution': return cmdStep(it.command);
     case 'FileChange': {
       const names = Object.keys(it.changes || {}).map((p) => path.basename(p));
-      return { kind: names.some((n) => /^(AGENTS|CLAUDE|MEMORY)\.md$/i.test(n)) ? '메모리' : '수정', text: short(`${names.join(', ')} 수정`, 44) };
+      return { kind: names.some((n) => /^(AGENTS|CLAUDE|MEMORY)\.md$/i.test(n)) ? '메모리' : '수정', text: short(`Editing ${names.join(', ')}`, 44) };
     }
     case 'McpToolCall': case 'DynamicToolCall': {
       const server = it.server || it.namespace || 'mcp';
@@ -63,8 +64,8 @@ function itemStep(it) {
       }
       return { kind: MEMORY_RE.test(tool) ? '메모리' : 'MCP', text: `${server.replace(/_/g, ' ')} · ${tool.replace(/_/g, ' ')}` };
     }
-    case 'WebSearch': return { kind: '웹', text: `웹 검색: ${short(it.query || it.action?.query, 30)}` };
-    case 'ImageView': return { kind: '읽기', text: `${path.basename(String(it.path || '이미지'))} 보기` };
+    case 'WebSearch': return { kind: '웹', text: `Searching the web: ${short(it.query || it.action?.query, 30)}` };
+    case 'ImageView': return { kind: '읽기', text: `Viewing ${path.basename(String(it.path || 'image'))}` };
     default: return null;
   }
 }
@@ -86,7 +87,7 @@ function apply(st, o, t) {
   }
   if (o.type === 'turn_context') { if (p.model) st.model = p.model; return; }
   if (o.type === 'event_msg') {
-    if (p.type === 'task_started') { st.working = true; st.since = t; st.steps = []; st.note = null; st.cur = { kind: '생각', text: '요청 읽고 생각하는 중' }; }
+    if (p.type === 'task_started') { st.working = true; st.since = t; st.steps = []; st.note = null; st.cur = { kind: '생각', text: 'Reading the request' }; }
     else if (p.type === 'task_complete' || p.type === 'turn_aborted') { st.working = false; st.since = t; st.cur = null; if (p.last_agent_message) st.note = short(p.last_agent_message, 240); }
     else if (p.type === 'item_completed' && p.item) {
       const it = p.item;
@@ -96,9 +97,9 @@ function apply(st, o, t) {
         if (q) st.prompt = q;
       } else if (it.type === 'AgentMessage') {
         const text = (it.content || []).map((c) => c.text || '').join(' ');
-        if (text.trim()) { st.note = short(text, 240); st.cur = { kind: '답변', text: '답변 쓰는 중' }; }
+        if (text.trim()) { st.note = short(text, 240); st.cur = { kind: '답변', text: 'Writing a reply' }; }
       } else if (it.type === 'Reasoning') {
-        st.cur = { kind: '생각', text: '생각하는 중' };
+        st.cur = { kind: '생각', text: 'Thinking' };
       } else {
         const step = itemStep(it);
         if (step) addStep(st, step);
@@ -257,11 +258,11 @@ function readCodexSessions() {
       since: waitingSince || (st.working && !working ? st.lastActivity : st.since) || st.startedAt || mtime,
       lastActivity: Math.max(st.lastActivity || 0, st.since || 0, mtime),
       startedAt: st.startedAt,
-      activity: working ? (st.cur?.text || '생각하는 중') : null,
+      activity: working ? (st.cur?.text || 'Thinking') : null,
       prompt: st.prompt || null,
       note: st.note || null,
       steps: working ? st.steps.slice(-3) : [],
-      current: working ? (st.cur || { kind: '생각', text: '생각하는 중' }) : null,
+      current: working ? (st.cur || { kind: '생각', text: 'Thinking' }) : null,
       progress: progressOf(st.plan),
       tokens: st.tokens ? { ...st.tokens } : null,
     });
@@ -269,6 +270,42 @@ function readCodexSessions() {
   return out;
 }
 
-module.exports = { readCodexSessions, agentName };
+// Plan limits: Codex writes the account's rate limits into token_count events.
+// Some events carry an empty limit set (for example limit_id "premium"); skip those.
+const limitCache = new Map(); // file -> { size, raw }
+function limitsInFile(file) {
+  let size;
+  try { size = fs.statSync(file).size; } catch { return null; }
+  const hit = limitCache.get(file);
+  if (hit && hit.size === size) return hit.raw;
+  let raw = null;
+  try {
+    const len = Math.min(size, 512 * 1024), buf = Buffer.alloc(len);
+    const fd = fs.openSync(file, 'r'); fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
+    const lines = buf.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= 0 && !raw; i--) {
+      if (!lines[i].includes('"rate_limits"')) continue;
+      try {
+        const o = JSON.parse(lines[i]), rl = o.payload?.rate_limits;
+        const windows = [rl?.primary, rl?.secondary].filter(Boolean)
+          .map((w) => ({ minutes: w.window_minutes, usedPercent: w.used_percent, resetsAt: w.resets_at * 1000 }));
+        if (windows.length) raw = { plan: rl.plan_type || null, windows, checkedAt: Date.parse(o.timestamp) || null };
+      } catch {}
+    }
+  } catch {}
+  limitCache.set(file, { size, raw });
+  return raw;
+}
+
+function readCodexLimits(now = Date.now()) {
+  const list = [...recentFiles()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  for (const [file] of list) {
+    const raw = limitsInFile(file);
+    if (raw) return normalizeLimits(raw, now);
+  }
+  return null;
+}
+
+module.exports = { readCodexSessions, readCodexLimits, agentName };
 
 if (require.main === module) console.log(JSON.stringify(readCodexSessions(), null, 2));

@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { randomUUID } = require('node:crypto');
-const { readDesktopSessions } = require('../providers');
+const { readDesktopSessions, readPlanLimits } = require('../providers');
 const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
@@ -148,13 +148,13 @@ function send(pet) {
 function demoSessions() {
   const now = Date.now(), m = 60000;
   return [
-    { id: 'd1', tool: 'claude-code', title: '로그인 버그 고치기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', branch: 'fix/login-refresh', model: 'claude-opus-5-5', since: now - 12 * m, activity: 'auth.ts 수정 중', prompt: '로그인한 뒤 새로고침하면 로그인이 풀리는 버그 고쳐줘. 테스트도 같이 돌려줘', progress: { done: 3, total: 5, current: '테스트 실행 중' }, note: '새로고침할 때 토큰을 저장소에서 다시 읽지 않는 게 원인이었어요. auth.ts를 고친 뒤 테스트를 돌려 볼게요.', steps: [{ kind: '메모리', text: 'CLAUDE.md 읽기' }, { kind: '수정', text: 'auth.ts 수정' }, { kind: '명령', text: 'npm test 실행' }], current: { kind: '생각', text: '결과 보고 생각하는 중' } },
-    { id: 'd2', tool: 'claude-code', title: 'README 정리', project: 'voice-mail-miniagent', cwd: 'C:\\work\\voice-mail-miniagent', state: 'waiting', waitingFor: 'input needed', branch: 'docs/readme-windows', model: 'claude-sonnet-5-5', since: now - 3 * m, activity: 'README.md 수정 중', prompt: 'README 설치 방법을 윈도우 기준으로 다시 써줘. PowerShell 명령으로 바꾸고, 파이썬 버전 확인하는 단계도 넣어줘', progress: null, note: null, steps: [{ kind: '웹', text: 'docs.python.org 접속' }, { kind: 'MCP', text: 'github · get file contents' }], current: { kind: 'MCP', text: 'github · get file contents' } },
+    { id: 'd1', tool: 'claude-code', title: '로그인 버그 고치기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', branch: 'fix/login-refresh', model: 'claude-opus-5-5', since: now - 12 * m, activity: 'auth.ts 수정 중', prompt: '로그인한 뒤 새로고침하면 로그인이 풀리는 버그 고쳐줘. 테스트도 같이 돌려줘', progress: { done: 3, total: 5, current: '테스트 실행 중' }, note: '새로고침할 때 토큰을 저장소에서 다시 읽지 않는 게 원인이었어요. auth.ts를 고친 뒤 테스트를 돌려 볼게요.', steps: [{ kind: '메모리', text: 'Reading CLAUDE.md' }, { kind: '수정', text: 'Editing auth.ts' }, { kind: '명령', text: 'Running npm test' }], current: { kind: '생각', text: 'Reviewing results' } },
+    { id: 'd2', tool: 'claude-code', title: 'README 정리', project: 'voice-mail-miniagent', cwd: 'C:\\work\\voice-mail-miniagent', state: 'waiting', waitingFor: 'input needed', branch: 'docs/readme-windows', model: 'claude-sonnet-5-5', since: now - 3 * m, activity: 'README.md 수정 중', prompt: 'README 설치 방법을 윈도우 기준으로 다시 써줘. PowerShell 명령으로 바꾸고, 파이썬 버전 확인하는 단계도 넣어줘', progress: null, note: null, steps: [{ kind: '웹', text: 'Opening docs.python.org' }, { kind: 'MCP', text: 'github · get file contents' }], current: { kind: 'MCP', text: 'github · get file contents' } },
     { id: 'd3', tool: 'claude-code', title: '데이터 분석 노트북', project: 'rag-study', cwd: 'C:\\work\\rag-study', state: 'idle', since: now - 41 * m, activity: null, prompt: '결과 그래프 그려줘', progress: { done: 4, total: 4, current: null }, note: '월별 정확도 그래프를 results.png로 저장했어요.', steps: [] },
-    { id: 'd4', tool: 'codex', title: 'API 응답 속도 개선', project: 'shop-api', cwd: 'C:\\work\\shop-api', state: 'working', branch: 'perf/orders-query', model: 'gpt-6.2-sol', since: now - 7 * m, prompt: '주문 목록 API가 느린데 원인 찾아서 고쳐줘', note: 'N+1 쿼리가 원인이라 주문 조회를 한 번에 묶는 중이에요.', steps: [{ kind: '서버', text: 'psql 로 실행 계획 확인' }, { kind: '수정', text: 'orders.py 수정' }], current: { kind: '수정', text: 'orders.py 수정' }, progress: { done: 1, total: 3, current: '쿼리 묶기' } },
+    { id: 'd4', tool: 'codex', title: 'API 응답 속도 개선', project: 'shop-api', cwd: 'C:\\work\\shop-api', state: 'working', branch: 'perf/orders-query', model: 'gpt-6.2-sol', since: now - 7 * m, prompt: '주문 목록 API가 느린데 원인 찾아서 고쳐줘', note: 'N+1 쿼리가 원인이라 주문 조회를 한 번에 묶는 중이에요.', steps: [{ kind: '서버', text: 'Checking the query plan with psql' }, { kind: '수정', text: 'Editing orders.py' }], current: { kind: '수정', text: 'Editing orders.py' }, progress: { done: 1, total: 3, current: '쿼리 묶기' } },
     { id: 'd5', tool: 'openbot', title: 'BackEnd', project: 'backend-agent', cwd: 'C:\\work\\backend-agent', state: 'working', since: now - 2 * m, prompt: '세션 상태를 읽는 코드 검토해줘', note: null, steps: [{ kind: 'MCP', text: 'openbot · channel history' }, { kind: '메모리', text: 'openbot · search memories' }], current: { kind: '메모리', text: 'openbot · search memories' }, progress: null },
-    { id: 'd6', tool: 'gemini', title: '이미지 캡션 만들기', project: 'photo-album', cwd: 'C:\\work\\photo-album', state: 'working', since: now - 5 * m, prompt: '사진 폴더의 사진마다 한 줄 설명 붙여줘', note: '48장 중 20장까지 설명을 붙였어요.', steps: [{ kind: '읽기', text: 'photos/ 폴더 읽기' }], current: { kind: '수정', text: 'captions.json 쓰기' }, progress: { done: 20, total: 48, current: '사진 설명 쓰기' } },
-    { id: 'd7', tool: 'cursor', title: '버튼 디자인 바꾸기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', since: now - 1 * m, prompt: '결제 버튼을 둥글고 크게 바꿔줘', note: null, steps: [{ kind: '검색', text: 'Button 컴포넌트 찾기' }], current: { kind: '수정', text: 'Button.tsx 수정' }, progress: null },
+    { id: 'd6', tool: 'gemini', title: '이미지 캡션 만들기', project: 'photo-album', cwd: 'C:\\work\\photo-album', state: 'working', since: now - 5 * m, prompt: '사진 폴더의 사진마다 한 줄 설명 붙여줘', note: '48장 중 20장까지 설명을 붙였어요.', steps: [{ kind: '읽기', text: 'Reading photos/' }], current: { kind: '수정', text: 'Editing captions.json' }, progress: { done: 20, total: 48, current: '사진 설명 쓰기' } },
+    { id: 'd7', tool: 'cursor', title: '버튼 디자인 바꾸기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', since: now - 1 * m, prompt: '결제 버튼을 둥글고 크게 바꿔줘', note: null, steps: [{ kind: '검색', text: 'Searching code: Button' }], current: { kind: '수정', text: 'Editing Button.tsx' }, progress: null },
     ...demoStory(now, m),
     // resting past the basket time: these wait in the basket
     { id: 'd10', tool: 'codex', title: '배포 스크립트 점검', project: 'infra', cwd: 'C:\\work\\infra', state: 'idle', since: now - 95 * m, prompt: '배포 스크립트에 빠진 단계 있는지 봐줘', note: '빠진 단계는 없었어요.', steps: [] },
@@ -167,16 +167,16 @@ function demoStory(now, m) {
   const t = Math.floor((now - DEMO_START) / 1000) % 90;
   // rabbit: works, stops and rests, rests until the basket time (sped up) and walks into the basket, then works again
   const rabbit = t < 20
-    ? { state: 'working', since: now - 4 * m, current: { kind: '명령', text: 'npm test 실행' }, note: '테스트를 돌리는 중이에요.' }
+    ? { state: 'working', since: now - 4 * m, current: { kind: '명령', text: 'Running npm test' }, note: '테스트를 돌리는 중이에요.' }
     : t < 60
       ? { state: 'idle', since: now - (REST_AFTER_MS - 20 * 1000) - (t - 20) * 1000 * 0.75, note: '테스트 9개 모두 통과했어요.' }
-      : { state: 'working', since: now - (t - 60) * 1000, current: { kind: '생각', text: '다음 작업 정리 중' }, note: '다시 일을 시작했어요.' };
+      : { state: 'working', since: now - (t - 60) * 1000, current: { kind: '생각', text: 'Planning the next step' }, note: '다시 일을 시작했어요.' };
   // the cat swaps between working and resting every 15 seconds
   const blink = Math.floor(t / 15) % 2 === 0;
   return [
-    { id: 'd8', tool: 'openbot', title: 'QA Tester', project: 'session-pet', cwd: 'C:\\work\\session-pet', prompt: '체크리스트대로 테스트 돌려줘', steps: [{ kind: '명령', text: 'npm test 실행' }], progress: null, ...rabbit },
-    { id: 'd9', tool: 'claude-code', title: '오타 고치기', project: 'blog', cwd: 'C:\\work\\blog', prompt: '글 오타 찾아서 고쳐줘', steps: [{ kind: '읽기', text: 'post.md 읽기' }], progress: null,
-      ...(blink ? { state: 'working', since: now - 2 * m, current: { kind: '수정', text: 'post.md 수정' }, note: null } : { state: 'idle', since: now - (t % 15) * 1000, note: '오타 3개를 고쳤어요.' }) },
+    { id: 'd8', tool: 'openbot', title: 'QA Tester', project: 'session-pet', cwd: 'C:\\work\\session-pet', prompt: '체크리스트대로 테스트 돌려줘', steps: [{ kind: '명령', text: 'Running npm test' }], progress: null, ...rabbit },
+    { id: 'd9', tool: 'claude-code', title: '오타 고치기', project: 'blog', cwd: 'C:\\work\\blog', prompt: '글 오타 찾아서 고쳐줘', steps: [{ kind: '읽기', text: 'Reading post.md' }], progress: null,
+      ...(blink ? { state: 'working', since: now - 2 * m, current: { kind: '수정', text: 'Editing post.md' }, note: null } : { state: 'idle', since: now - (t % 15) * 1000, note: '오타 3개를 고쳤어요.' }) },
   ];
 }
 
@@ -246,6 +246,7 @@ function resetPositions() {
 }
 
 function homeState(error = null) {
+  const limits = DEMO ? {} : readPlanLimits();
   return {
     error,
     version: app.getVersion(),
@@ -262,6 +263,8 @@ function homeState(error = null) {
         usesHook: Object.hasOwn(HOOK_PROVIDERS, p.id),
         sessions: mine.length, working: mine.filter((s) => s.state === 'working').length,
         waiting: mine.filter((s) => s.state === 'waiting').length,
+        // account plan limits ({ plan, windows: [{ id: '5h' | 'week', usedPercent, resetsAt }] }) or null
+        limits: limits[p.id] || null,
       };
     }),
   };
