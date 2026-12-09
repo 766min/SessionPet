@@ -155,10 +155,10 @@
     '생각': '🤔', '답변': '✍️', 'MCP': '🔌', '메모리': '🧠', '서버': '🖥️', '웹': '🌐', '수정': '✏️',
     '명령': '⌨️', '읽기': '📖', '검색': '🔍', '도우미': '🤝', '할 일': '📋', '스킬': '🧩', '대기': '⏳',
   };
-  // readers name step kinds in Korean; the bubble shows them in English
+  // readers name step kinds in Korean; the bubble tags the current step with an English kind label
   const KIND_EN = {
-    '생각': 'thinking', '답변': 'writing', 'MCP': 'MCP', '메모리': 'memory', '서버': 'server', '웹': 'web', '수정': 'edit',
-    '명령': 'command', '읽기': 'read', '검색': 'search', '도우미': 'agent', '할 일': 'todo', '스킬': 'skill', '대기': 'wait', '도구': 'tool',
+    '생각': 'THINKING', '답변': 'WRITING', 'MCP': 'MCP', '메모리': 'MEMORY', '서버': 'SERVER', '웹': 'WEB', '수정': 'EDIT',
+    '명령': 'COMMAND', '읽기': 'READ', '검색': 'SEARCH', '도우미': 'AGENT', '할 일': 'TODO', '스킬': 'SKILL', '대기': 'WAIT', '도구': 'TOOL',
   };
   const kindEn = (k) => KIND_EN[k] || k || '';
   // why a session waits for the user
