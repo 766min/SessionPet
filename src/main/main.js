@@ -13,7 +13,7 @@ const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
 const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('../providers/hooks/setup');
-const { isRecentSession, partitionSessions } = require('../core/session-policy');
+const { isRecentSession, partitionSessions, REST_AFTER_MS } = require('../core/session-policy');
 
 const DEMO = process.argv.includes('--demo');
 const SHOT = (process.argv.find((x) => x.startsWith('--shot=')) || '').slice(7);
@@ -156,7 +156,7 @@ function demoSessions() {
     { id: 'd6', tool: 'gemini', title: '이미지 캡션 만들기', project: 'photo-album', cwd: 'C:\\work\\photo-album', state: 'working', since: now - 5 * m, prompt: '사진 폴더의 사진마다 한 줄 설명 붙여줘', note: '48장 중 20장까지 설명을 붙였어요.', steps: [{ kind: '읽기', text: 'photos/ 폴더 읽기' }], current: { kind: '수정', text: 'captions.json 쓰기' }, progress: { done: 20, total: 48, current: '사진 설명 쓰기' } },
     { id: 'd7', tool: 'cursor', title: '버튼 디자인 바꾸기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', since: now - 1 * m, prompt: '결제 버튼을 둥글고 크게 바꿔줘', note: null, steps: [{ kind: '검색', text: 'Button 컴포넌트 찾기' }], current: { kind: '수정', text: 'Button.tsx 수정' }, progress: null },
     ...demoStory(now, m),
-    // resting 30+ minutes: these wait in the basket
+    // resting past the basket time: these wait in the basket
     { id: 'd10', tool: 'codex', title: '배포 스크립트 점검', project: 'infra', cwd: 'C:\\work\\infra', state: 'idle', since: now - 95 * m, prompt: '배포 스크립트에 빠진 단계 있는지 봐줘', note: '빠진 단계는 없었어요.', steps: [] },
     { id: 'd11', tool: 'gemini', title: '회의록 요약', project: 'notes', cwd: 'C:\\work\\notes', state: 'idle', since: now - 3 * 60 * m, prompt: '어제 회의록 세 줄로 요약해줘', note: '요약을 summary.md에 저장했어요.', steps: [] },
   ];
@@ -165,11 +165,11 @@ function demoSessions() {
 // a looping 90-second story so the demo shows the rules moving, not just standing still
 function demoStory(now, m) {
   const t = Math.floor((now - DEMO_START) / 1000) % 90;
-  // rabbit: works, stops and rests, rests 30 minutes (sped up) and walks into the basket, then works again
+  // rabbit: works, stops and rests, rests until the basket time (sped up) and walks into the basket, then works again
   const rabbit = t < 20
     ? { state: 'working', since: now - 4 * m, current: { kind: '명령', text: 'npm test 실행' }, note: '테스트를 돌리는 중이에요.' }
     : t < 60
-      ? { state: 'idle', since: now - (29 * 60 + 40) * 1000 - (t - 20) * 1000 * 0.75, note: '테스트 9개 모두 통과했어요.' }
+      ? { state: 'idle', since: now - (REST_AFTER_MS - 20 * 1000) - (t - 20) * 1000 * 0.75, note: '테스트 9개 모두 통과했어요.' }
       : { state: 'working', since: now - (t - 60) * 1000, current: { kind: '생각', text: '다음 작업 정리 중' }, note: '다시 일을 시작했어요.' };
   // the cat swaps between working and resting every 15 seconds
   const blink = Math.floor(t / 15) % 2 === 0;

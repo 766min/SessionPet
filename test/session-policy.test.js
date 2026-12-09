@@ -1,11 +1,15 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { partitionSessions } = require('../src/core/session-policy');
+const { partitionSessions, REST_AFTER_MS } = require('../src/core/session-policy');
 
-test('all skins use the same 30-minute basket rule', () => {
+test('resting 20 minutes moves a pet to the basket', () => {
+  assert.equal(REST_AFTER_MS, 20 * 60 * 1000);
+});
+
+test('all skins use the same basket rule', () => {
   const now = 100_000_000;
   const sessions = ['claude-code', 'codex', 'openbot', 'next-provider'].map((tool) => ({
-    id: tool, tool, state: 'idle', since: now - 30 * 60 * 1000,
+    id: tool, tool, state: 'idle', since: now - REST_AFTER_MS,
   }));
   assert.deepEqual(partitionSessions(sessions, now - 1, () => false), { visible: sessions, resting: [] });
   assert.deepEqual(partitionSessions(sessions, now, () => false), { visible: [], resting: sessions });

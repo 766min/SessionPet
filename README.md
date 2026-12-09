@@ -71,7 +71,7 @@ Below the header, each row has its label in a left column:
 Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
 
 Sessions waiting for you come first, then working ones, then resting ones.
-A session that rests for 30 minutes moves to the basket, and leaves it 3 hours after its last activity.
+A session that rests for 20 minutes moves to the basket, and leaves it 3 hours after its last activity.
 A waiting session never moves to the basket, however long it waits.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
