@@ -39,8 +39,6 @@ Defaults:
 | Gemini (Antigravity) | 🐶 dog |
 | Cursor / Grok Build (desktop) | 🐵 monkey |
 
-OpenBot runs models from several companies, so its pet wears a small letter badge at the bottom left for the current one: **A** Anthropic, **O** OpenAI, **G** Google (also X xAI, M Meta or Mistral, D DeepSeek). The letter comes from the model name; an unknown model shows no badge.
-
 > **Beta.** Windows only for now.
 
 ## Install
@@ -59,7 +57,7 @@ These cards show one pet per main conversation and the request, workspace, model
 
 ## What the bubble shows
 
-- **Header**: the session title, a status chip with the state word in capitals (🤔 THINKING 12 min, ✍️ WRITING, WORKING, 💗 WAITING 3 min, 💤 ENDED 41 min ago) and the tool name. OpenBot pets add the company of the model they run on now (`OpenBot · Anthropic`)
+- **Header**: the session title, a status chip with the state word in capitals (🤔 THINKING 12 min, ✍️ WRITING, WORKING, 💗 WAITING 3 min, 💤 ENDED 41 min ago) and the tool name
 Below the header, each row has its label in a left column:
 
 - **NOW / WAIT / LAST**: the one thing to read first, in bold soft brown like the title (a step darker than TASK)
