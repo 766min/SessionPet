@@ -6,6 +6,8 @@ When Session Pet detects that a session needs your input, its pet keeps moving w
 A small emoji over a busy pet shows the kind of work (🤔 thinking, ✏️ editing, 🌐 web …).
 Click a pet to see what that session is doing.
 
+User guide (Korean): [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+
 Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time. Two LLMs that are on never share an animal. An LLM that is switched off, or not found on this computer, holds no animal, so the others can pick its one. Switch it back on and it keeps its old animal if that is still free, or moves to a free one.
 
 ## Pets
