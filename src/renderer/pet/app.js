@@ -131,6 +131,10 @@
     act.hidden = !emoji;
     if (act.textContent !== emoji) act.textContent = emoji;
     act.classList.toggle('wait', waiting);
+    const maker = makerOf(s), mk = $('maker');
+    mk.hidden = !maker;
+    mk.className = `maker ${maker ? maker.id : ''}`;
+    mk.textContent = maker ? maker.letter : '';
     const label = `[${s.title}] ${waiting ? '나를 기다리는 중' : w ? `작업 중${s.current?.kind ? ` (${kindEn(s.current.kind)})` : ''}` : '쉬는 중'}`;
     catEl.title = label;
     catEl.setAttribute('aria-label', `${s.toolName || ''} ${label}. 눌러서 보기`);
@@ -161,6 +165,20 @@
     '명령': 'COMMAND', '읽기': 'READ', '검색': 'SEARCH', '도우미': 'AGENT', '할 일': 'TODO', '스킬': 'SKILL', '대기': 'WAIT', '도구': 'TOOL',
   };
   const kindEn = (k) => KIND_EN[k] || k || '';
+  // OpenBot runs models from several companies; the chick shows whose model it is using now
+  const MAKERS = [
+    { id: 'anthropic', name: 'Anthropic', letter: 'A', re: /claude|opus|sonnet|haiku|fable/i },
+    { id: 'openai', name: 'OpenAI', letter: 'O', re: /gpt|codex|chatgpt|^o\d/i },
+    { id: 'google', name: 'Google', letter: 'G', re: /gemini|gemma/i },
+    { id: 'xai', name: 'xAI', letter: 'X', re: /grok/i },
+    { id: 'meta', name: 'Meta', letter: 'M', re: /llama/i },
+    { id: 'mistral', name: 'Mistral', letter: 'M', re: /mistral|mixtral|codestral/i },
+    { id: 'deepseek', name: 'DeepSeek', letter: 'D', re: /deepseek/i },
+  ];
+  const makerOf = (s) => {
+    const model = s.tool === 'openbot' ? s.model || s.tokens?.model : null;
+    return model ? MAKERS.find((m) => m.re.test(model)) || null : null;
+  };
   // why a session waits for the user
   const WAIT_REASON = {
     'input needed': '내 답이나 허락을 기다려요',
@@ -234,7 +252,9 @@
     const ck = s.current && s.current.kind, t = agoEn(now - s.since);
     const status = waiting ? `💗 WAITING ${t}` : !w ? `💤 ENDED ${t} ago`
       : `${ck === '생각' ? '🤔 THINKING' : ck === '답변' ? '✍️ WRITING' : 'WORKING'} ${t}`;
-    $('meta').innerHTML = `<span class="chip ${waiting ? 'wait' : w ? 'run' : ''}">${esc(status)}</span>${esc(s.toolName || '')}`;
+    const maker = makerOf(s);
+    $('meta').innerHTML = `<span class="chip ${waiting ? 'wait' : w ? 'run' : ''}">${esc(status)}</span>${esc(s.toolName || '')}` +
+      (maker ? `<span class="mk"> · ${esc(maker.name)}</span>` : '');
 
     // NOW row: the one thing to read first. Earlier steps sit under it, small and grey.
     const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);

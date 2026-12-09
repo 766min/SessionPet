@@ -36,6 +36,21 @@ body {
 .act[hidden] { display: none; }
 .act.wait { animation: beat 1s ease-in-out infinite; }
 @keyframes beat { 50% { transform: scale(1.18); } }
+/* OpenBot chick: a letter for the company that made the model it runs on (A = Anthropic, O = OpenAI …) */
+.maker {
+  position: absolute; bottom: 2px; left: 0; width: 16px; height: 16px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 9.5px/1 "Segoe UI", sans-serif; color: #fff; pointer-events: none;
+  background: var(--text-3); box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(74, 48, 48, .3);
+}
+.maker[hidden] { display: none; }
+.maker.anthropic { background: #c96442; }
+.maker.openai { background: #2b2b2b; }
+.maker.google { background: #3c7be0; }
+.maker.xai { background: #555; }
+.maker.meta { background: #1d6fe0; }
+.maker.mistral { background: #e8701a; }
+.maker.deepseek { background: #4d6bfe; }
+.meta .mk { color: var(--text-3); }
 .badge {
   position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 3px;
   font: 700 10px/16px "Consolas", monospace; text-align: center; color: #fff; background: var(--apricot-d);
