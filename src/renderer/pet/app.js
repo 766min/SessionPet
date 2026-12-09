@@ -230,20 +230,22 @@
     const waiting = s.state === 'waiting', w = s.state === 'working', now = Date.now();
     $('dot').className = 'dot ' + (waiting ? 'wait' : w ? 'on' : '');
     $('title').textContent = s.title;
-    // status chip: 💗 waiting 3 min, 🤔 thinking 12 min, ✍️ writing, working, 💤 ended 41 min ago
+    // status chip: the state word in capitals like the row labels (💗 WAITING 3 min, 🤔 THINKING 12 min, 💤 ENDED 41 min ago)
     const ck = s.current && s.current.kind, t = agoEn(now - s.since);
-    const status = waiting ? `💗 waiting ${t}` : !w ? `💤 ended ${t} ago`
-      : `${ck === '생각' ? '🤔 thinking' : ck === '답변' ? '✍️ writing' : 'working'} ${t}`;
+    const status = waiting ? `💗 WAITING ${t}` : !w ? `💤 ENDED ${t} ago`
+      : `${ck === '생각' ? '🤔 THINKING' : ck === '답변' ? '✍️ WRITING' : 'WORKING'} ${t}`;
     $('meta').innerHTML = `<span class="chip ${waiting ? 'wait' : w ? 'run' : ''}">${esc(status)}</span>${esc(s.toolName || '')}`;
 
     // NOW row: the one thing to read first. Earlier steps sit under it, small and grey.
     const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);
     const say = (t) => (t.kind === '웹' ? t.text : shortPath(t.text));
     const hist = (s.steps || []).map(norm);
-    const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: 'thinking' });
+    const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: 'Thinking' });
     const last = hist[hist.length - 1];
     const done = last && last.text === cur.text && last.kind === cur.kind ? hist.slice(0, -1) : hist;
     const step = (t) => `<span class="em">${KIND_EMOJI[t.kind] || '🔧'}</span>`;
+    // "THINKING - Reviewing results": the kind label leads, the step sentence follows
+    const kindTag = (t) => (kindEn(t.kind) ? `<span class="k">${esc(kindEn(t.kind))}</span><span class="dash">-</span>` : '');
     let nowRow;
     if (waiting) {
       const reason = WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요';
@@ -251,7 +253,7 @@
     } else if (w) {
       const histHTML = done.length ? `<ul class="hist">${done.slice(-2).reverse().map((t) =>
         `<li><span>${KIND_EMOJI[t.kind] || '🔧'}</span><span>${esc(say(t))}</span></li>`).join('')}</ul>` : '';
-      nowRow = `<span class="lbl run">NOW</span><div><div class="now">${step(cur)}${esc(say(cur))}<span class="k">${esc(kindEn(cur.kind))}</span></div>${histHTML}</div>`;
+      nowRow = `<span class="lbl run">NOW</span><div><div class="now">${step(cur)}${kindTag(cur)}${esc(say(cur))}</div>${histHTML}</div>`;
     } else {
       nowRow = `<span class="lbl">LAST</span><div class="now rest"><span class="em">💤</span>${esc(s.note || '기록 없음')}</div>`;
     }
