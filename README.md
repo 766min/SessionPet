@@ -66,7 +66,7 @@ Below the header, each row has its label in a left column:
   - LAST (💤 resting): the session's last message
 - **TODO**: a bar and `3/5` (done/total), when the LLM keeps a to-do list
 - **TASK**: what you asked the session, up to three lines in grey, under a thin line
-- **Bottom line**: model, git branch, tokens used in the last request and the folder name only. Hover the tokens for the input/output split, or the folder for its full path.
+- **Bottom line**: model, git branch, new tokens used in the last request and the folder name only. New tokens leave out cache reads (the same conversation read again at every step). OpenBot pets add an estimated cost, such as `약 $0.37`: the price at API rates, not what a subscription or free plan pays. Hover the tokens for the input/output/cache split, or the folder for its full path.
 
 Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
 
@@ -75,6 +75,15 @@ A session that rests for 20 minutes moves to the basket, and leaves it 3 hours a
 A waiting session never moves to the basket, however long it waits.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
+
+## Plan limits on the home window
+
+The home window shows how much of your plan is left, once per tool rather than on every pet.
+
+- **Codex**: the plan name and a bar for each window it reports (5-hour and weekly), with the percent left and when it resets. A plan with only a weekly window shows that one bar. The bar turns amber at 30% left and red at 10%.
+- **Claude Code**: shows `한도 정보 없음` (no limit info) for now. Its limits are not in the session logs.
+- **No limits reported** (API keys, some free plans): `한도 정보 없음`. Nothing is guessed.
+- OpenBot and the hook-based tools show no bar: they use several models or report no plan.
 
 ## Privacy
 

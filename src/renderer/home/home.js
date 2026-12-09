@@ -27,6 +27,33 @@
     return `<span class="st on">● 연결됨 · 세션 ${p.sessions}개 · ${states.join(' · ') || '💤 모두 쉬는 중'}</span>`;
   }
 
+  // Account plan limits: how much of each usage window is left. Only tools with plan windows get the block.
+  const PLAN_TOOLS = new Set(['claude-code', 'codex']);
+  const WINDOW_NAMES = { '5h': '5시간', week: '주간' };
+  const windowName = (w) => WINDOW_NAMES[w.id] || (w.minutes % 60 ? `${w.minutes}분` : `${w.minutes / 60}시간`);
+
+  function resetText(at, now = Date.now()) {
+    if (!at) return '';
+    const min = Math.max(1, Math.round((at - now) / 60000));
+    if (min < 60) return `${min}분 뒤 초기화`;
+    if (min < 24 * 60) return `${Math.round(min / 60)}시간 뒤 초기화`;
+    const d = new Date(at);
+    return `${d.getMonth() + 1}/${d.getDate()} ${'일월화수목금토'[d.getDay()]} 초기화`;
+  }
+
+  function limitsHTML(p) {
+    if (!PLAN_TOOLS.has(p.id) || !p.found || !p.enabled) return '';
+    const l = p.limits;
+    if (!l) return '<div class="lims none" title="요금제 한도를 이 PC 기록에서 읽지 못했어요. API 키나 무료 요금제는 한도가 없을 수 있어요.">한도 정보 없음</div>';
+    const rows = l.windows.map((w) => {
+      const left = Math.max(0, Math.round(100 - w.usedPercent));
+      const level = left <= 10 ? ' low' : left <= 30 ? ' mid' : '';
+      return `<div class="lim${level}" title="${esc(windowName(w))} 한도 ${w.usedPercent}% 사용"><span class="lk">${esc(windowName(w))}</span>`
+        + `<span class="lb"><i data-pct="${left}"></i></span><span class="lv">${left}% 남음</span><span class="lr">${esc(resetText(w.resetsAt))}</span></div>`;
+    }).join('');
+    return `<div class="lims">${l.plan ? `<span class="plan">${esc(l.plan)} 요금제</span>` : ''}${rows}</div>`;
+  }
+
   let last = null;
   function render(d) {
     last = d;
@@ -45,6 +72,7 @@
         <div class="info">
           <div class="name"><b>${esc(p.name)}</b><span class="animal">${emoji(p.animal)} ${esc(p.animalName)}</span></div>
           ${status(p)}
+          ${limitsHTML(p)}
           <div class="path"><code title="${esc(p.dir)}">${esc(p.dir)}</code>${p.found ? `<button class="link" data-open="${esc(p.dir)}">폴더 열기</button>` : p.url ? `<button class="link" data-url="${esc(p.url)}">설치 안내</button>` : ''}</div>
           <div class="sw">${swatch(p.animal).map((c) => `<i data-c="${c}"></i>`).join('')}</div>
           <div class="pick" role="radiogroup" aria-label="${esc(p.name)} 동물 고르기">${Object.entries(Skins.ANIMALS).map(([a, v]) =>
@@ -53,6 +81,7 @@
         <label class="switch"><input type="checkbox" id="pv-${p.id}" ${p.enabled ? 'checked' : ''}><i></i><span class="sr">${esc(p.name)} 켜기</span></label>`;
       li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.enabled && p.working > 0));
       li.querySelectorAll('.sw i').forEach((i) => { i.style.background = i.dataset.c; });
+      li.querySelectorAll('.lb i').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
       li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../../../assets/skins/${i.dataset.skin}.png)`; });
       li.querySelector('input').addEventListener('change', async (e) => {
         const result = await window.home.set('provider:' + p.id, e.target.checked);
