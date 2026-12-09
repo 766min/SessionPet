@@ -59,6 +59,14 @@ const channelForTurn = `
   FROM projection_channel_assignments a JOIN projection_channels c ON c.channel_id = a.channel_id
   WHERE json_extract(a.assignment_json, '$.turnId') = ? LIMIT 1
 `;
+// A turn cut off before its assignment was saved still belongs to its thread's channel.
+const channelForThread = `
+  SELECT c.channel_id channelId, json_extract(c.channel_json, '$.name') name
+  FROM projection_channel_assignments a
+  JOIN projection_turns v ON v.turn_id = json_extract(a.assignment_json, '$.turnId')
+  JOIN projection_channels c ON c.channel_id = a.channel_id
+  WHERE v.thread_id = ? ORDER BY v.started_at DESC LIMIT 1
+`;
 
 // One chick per channel: members working on it are listed, tokens summed.
 function mergeChannel(list, name) {
@@ -101,14 +109,15 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
     let usage;
     try { usage = db.prepare(usageForTurn); } catch {} // Older OpenBot databases may lack usage records.
     let channelOf;
-    try { channelOf = db.prepare(channelForTurn); } catch {} // Older databases have no channels.
+    let threadChannel;
+    try { channelOf = db.prepare(channelForTurn); threadChannel = db.prepare(channelForThread); } catch {} // Older databases have no channels.
     let sessionRows;
     try { sessionRows = db.prepare(sessions(delegatedTurns)); }
     catch { sessionRows = db.prepare(sessions('SELECT NULL AS turnId WHERE 0')); }
     const providers = new Map(providerSessions.map((s) => [s.id.replace(/^codex:/, ''), s]));
     const now = Date.now();
     const rows = sessionRows.all(new Date(now - RECENT_HISTORY_MS).toISOString()).flatMap((row) => {
-      const channel = channelOf?.get(row.turnId) || null;
+      const channel = channelOf?.get(row.turnId) || threadChannel?.get(row.id) || null;
       if (row.hidden && !channel) return [];
       const provider = providers.get(row.providerSession);
       const cwd = provider?.cwd || row.workspace || '';

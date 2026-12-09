@@ -124,3 +124,36 @@ test('agents answering the same channel share one chick', (t) => {
     { id: 'openbot:channel:ch', state: 'working' },
   ]);
 });
+
+test('an interrupted turn in a channel thread stays with the channel chick', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-openbot-'));
+  const file = path.join(dir, 'openbot.db');
+  const db = new DatabaseSync(file);
+  t.after(() => { db.close(); fs.unlinkSync(file); fs.rmdirSync(dir); });
+  const recent = (min) => new Date(Date.now() - min * 60000).toISOString();
+  db.exec(`
+    CREATE TABLE projection_threads (thread_id, agent_id, title, active_turn_id);
+    CREATE TABLE projection_agents (agent_id, agent_json);
+    CREATE TABLE projection_turns (thread_id, turn_id, status, started_at, completed_at, provider_session_id);
+    CREATE TABLE projection_provider_sessions (id, external_session_id, model);
+    CREATE TABLE projection_agent_threads (thread_id, archived_at);
+    CREATE TABLE projection_thread_messages (thread_id, turn_id, author, ordinal, item_type, message_json);
+    CREATE TABLE agent_usage_records (agent_id, turn_id, session_id, tokens_json);
+    CREATE TABLE projection_channels (channel_id, channel_json);
+    CREATE TABLE projection_channel_assignments (channel_id, assignment_json, task_id);
+    CREATE TABLE projection_channel_tasks (task_id, task_json);
+    INSERT INTO projection_agents VALUES ('a', '{"name":"BackEnd"}'), ('b', '{"name":"Bug Fixer"}');
+    INSERT INTO projection_threads VALUES ('t1','a','Team',NULL), ('t2','b','Team','w1');
+    INSERT INTO projection_turns VALUES
+      ('t1','old','completed','${recent(20)}','${recent(18)}',NULL),
+      ('t1','cut','interrupted','${recent(6)}','${recent(5)}',NULL),
+      ('t1','retry','completed','${recent(4)}','${recent(1)}',NULL),
+      ('t2','w1','running','${recent(2)}',NULL,NULL);
+    INSERT INTO projection_channels VALUES ('ch', '{"name":"Team"}');
+    INSERT INTO projection_channel_tasks VALUES ('top','{"parentTaskId":null}'), ('sub','{"parentTaskId":"top"}'), ('mine','{"parentTaskId":null}');
+    INSERT INTO projection_channel_assignments VALUES ('ch','{"turnId":"old"}','top'),
+      ('ch','{"turnId":"retry"}','sub'), ('ch','{"turnId":"w1"}','mine');
+  `);
+  const list = readOpenBotSessions([], file);
+  assert.deepEqual(list.map(({ id, state }) => ({ id, state })), [{ id: 'openbot:channel:ch', state: 'working' }]);
+});
