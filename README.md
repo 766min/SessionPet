@@ -57,11 +57,11 @@ These cards show one pet per main conversation and the request, workspace, model
 
 ## What the bubble shows
 
-- **Header**: the session title, a status chip in English (🤔 thinking 12 min, ✍️ writing, working, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
+- **Header**: the session title, a status chip with the state word in capitals (🤔 THINKING 12 min, ✍️ WRITING, WORKING, 💗 WAITING 3 min, 💤 ENDED 41 min ago) and the tool name
 Below the header, each row has its label in a left column:
 
 - **NOW / WAIT / LAST**: the one thing to read first, in bold soft brown like the title (a step darker than TASK)
-  - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …), with the step kind after it as a small uppercase tag (THINKING, EDIT, WEB …). Full paths are shortened to the file name. The two steps before it sit below in small grey text.
+  - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …), led by a small uppercase kind tag, like `🤔 THINKING - Reviewing results`. Full paths are shortened to the file name. The two steps before it sit below in small grey text.
   - WAIT (💗 pink): the session's last message and what it waits for. Claude Code reports questions and approvals. Codex and OpenBot support explicit questions recorded locally. Grok Build terminal reports permission prompts.
   - LAST (💤 resting): the session's last message
 - **TODO**: a bar and `3/5` (done/total), when the LLM keeps a to-do list
