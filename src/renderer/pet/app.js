@@ -194,9 +194,8 @@
     if (t) {
       // "new" tokens leave out cache reads: re-reading the same conversation every step would swamp the number
       const fresh = Math.max(0, t.input - (t.cached || 0)) + t.output;
-      const cost = typeof t.costUsd === 'number' ? ` · 약 $${t.costUsd < 0.01 ? '0.01 미만' : t.costUsd.toFixed(2)}` : '';
-      const tip = `새로 쓴 토큰 ${n(fresh)} (입력 ${n(t.input - (t.cached || 0))} · 출력 ${n(t.output)})\n캐시 읽기 ${n(t.cached || 0)}${cost ? '\n$는 API 요금으로 쳤을 때의 참고값이에요' : ''}`;
-      parts.push(`<span title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰${cost}</span>`);
+      const tip = `새로 쓴 토큰 ${n(fresh)} (입력 ${n(t.input - (t.cached || 0))} · 출력 ${n(t.output)})\n캐시 읽기 ${n(t.cached || 0)}`;
+      parts.push(`<span title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰</span>`);
     }
     if (folder) parts.push(`<span title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
     return parts.length ? `<div class="foot">${parts.join('')}</div>` : '';
