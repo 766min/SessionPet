@@ -51,6 +51,9 @@ let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag
 let homeWin = null, lastAll = [];
 const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : settings.providers[id] !== false;
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
+const found = (p) => fs.existsSync(p.probe(p.dir()));
+// only LLMs that are switched on and found hold an animal; the rest leave theirs free for others
+const activeIds = () => PROVIDERS.filter((p) => enabled(p.id) && found(p)).map((p) => p.id);
 
 function load(file, fallback) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } }
 function save(file, data) {
@@ -247,6 +250,7 @@ function resetPositions() {
 
 function homeState(error = null) {
   const limits = DEMO ? {} : readPlanLimits();
+  const active = activeIds();
   return {
     error,
     version: app.getVersion(),
@@ -256,9 +260,9 @@ function homeState(error = null) {
       const dir = p.dir(), mine = lastAll.filter((s) => s.tool === p.id), animal = animalOf(p.id);
       return {
         id: p.id, name: p.name, animal, animalName: Skins.ANIMALS[animal].name, defaultAnimal: Skins.animalOf(p.id), url: p.url, dir,
-        found: fs.existsSync(p.probe(dir)), enabled: enabled(p.id), palettes: Skins.paletteNames(animal),
-        // animal -> name of the other LLM wearing it: the home screen greys those out
-        takenBy: Object.fromEntries([...takenAnimals(providerIds, settings.animals, p.id)]
+        found: fs.existsSync(p.probe(dir)), enabled: enabled(p.id), active: active.includes(p.id), palettes: Skins.paletteNames(animal),
+        // animal -> name of the other switched-on LLM wearing it: the home screen greys those out
+        takenBy: Object.fromEntries([...takenAnimals(active, settings.animals, p.id)]
           .map(([a, id]) => [a, Skins.tool(id).name])),
         usesHook: Object.hasOwn(HOOK_PROVIDERS, p.id),
         sessions: mine.length, working: mine.filter((s) => s.state === 'working').length,
@@ -312,7 +316,7 @@ function restoreSettings() {
   settings.providers = settings.providers || {};
   settings.animals = settings.animals && typeof settings.animals === 'object' ? settings.animals : {};
   // older settings could give two LLMs the same animal: keep the latest pick, move the other one
-  const settled = settleAnimals(providerIds, settings.animals);
+  const settled = settleAnimals(activeIds(), settings.animals);
   if (JSON.stringify(settled) !== JSON.stringify(settings.animals)) { settings.animals = settled; save(cfgFile(), settings); }
   if ('showOpenBotSessions' in settings) {
     if (!('openbot' in settings.providers)) settings.providers.openbot = saved.showOpenBotSessions !== false;
@@ -333,7 +337,7 @@ function prepareTray() {
 
 function connectMessages() {
   const update = createHomeSettings({
-    settings, providerIds, hookProviders: HOOK_PROVIDERS, demo: DEMO, configureHook,
+    settings, providerIds, activeIds, hookProviders: HOOK_PROVIDERS, demo: DEMO, configureHook,
     saveSettings: (next) => save(cfgFile(), next),
     refresh: tick,
     setOpenAtLogin: (openAtLogin) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin }); },

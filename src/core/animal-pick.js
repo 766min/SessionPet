@@ -1,5 +1,6 @@
 // One animal per LLM on the home screen. Pure rule: no Electron, no files.
-//   tools  - tool ids listed on the home screen
+//   tools  - ids of the LLMs that are switched on and found on this computer;
+//            an LLM that is off or missing holds no animal, so others may wear it
 //   chosen - settings.animals ({ [toolId]: animal }); key order = pick order, the latest pick last
 const Skins = require('./skins');
 
@@ -26,9 +27,24 @@ function settleAnimals(tools, chosen) {
     final.set(id, animal);
   }
   const out = {};
-  for (const id of Object.keys(chosen)) if (final.has(id) && final.get(id) !== Skins.animalOf(id)) out[id] = final.get(id);
+  for (const id of Object.keys(chosen)) {
+    if (!final.has(id)) out[id] = chosen[id]; // switched off: its pick waits until it is back on
+    else if (final.get(id) !== Skins.animalOf(id)) out[id] = final.get(id);
+  }
   for (const [id, animal] of final) if (!(id in out) && animal !== Skins.animalOf(id)) out[id] = animal;
   return out;
 }
 
-module.exports = { takenAnimals, settleAnimals };
+// An LLM that is switched back on keeps its animal when nobody else wears it now; otherwise it
+// goes back to its default animal, or the first free one. Returns a new settings.animals.
+function claimAnimal(tools, chosen, id) {
+  const taken = takenAnimals(tools, chosen, id);
+  if (!taken.has(Skins.animalFor(id, chosen))) return chosen;
+  const free = [Skins.animalOf(id), ...Object.keys(Skins.ANIMALS)].find((a) => !taken.has(a));
+  const out = { ...chosen };
+  delete out[id];
+  if (free && free !== Skins.animalOf(id)) out[id] = free;
+  return out;
+}
+
+module.exports = { takenAnimals, settleAnimals, claimAnimal };
