@@ -1,7 +1,7 @@
 {
   "name": "session-pet",
   "productName": "Session Pet",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "description": "Tiny pixel pets on your desktop, one per LLM session (Claude Code, Codex, OpenBot).",
   "author": "Session Pet contributors",
   "license": "MIT",
