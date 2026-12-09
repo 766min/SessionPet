@@ -34,6 +34,19 @@ ul { list-style: none; margin: 0; padding: 0; }
 .st.on { color: var(--on); }
 .st.on b { color: var(--accent); font-weight: 600; }
 .st.off { color: var(--muted); }
+/* account plan limits: what is left in each usage window */
+.lims { display: grid; gap: 3px; margin: 3px 0 2px; padding: 6px 8px; background: #f8efe3; border-radius: 8px; }
+.lims.none { color: var(--muted); font-size: 11.5px; }
+.plan { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--soft); text-transform: uppercase; }
+.lim { display: grid; grid-template-columns: 34px 1fr 56px auto; align-items: center; gap: 8px; font-size: 11.5px; }
+.lk { color: var(--soft); }
+.lb { height: 6px; border-radius: 3px; background: #eadbc8; overflow: hidden; }
+.lb i { display: block; height: 100%; border-radius: 3px; background: var(--on); }
+.lim.mid .lb i { background: #e0a43a; }
+.lim.low .lb i { background: #d4553a; }
+.lv { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.lim.low .lv { color: #c0472f; }
+.lr { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .path { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .path code { font: 11px Consolas, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sw { display: flex; gap: 4px; margin-top: 2px; }
