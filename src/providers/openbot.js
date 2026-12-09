@@ -45,8 +45,9 @@ const sessions = (delegated) => `
          OR julianday(v.completed_at) >= julianday(?))
     AND NOT EXISTS (SELECT 1 FROM projection_agent_threads x WHERE x.thread_id = t.thread_id AND x.archived_at IS NOT NULL)
 `;
-const usageForTurn = `
-  SELECT sum(coalesce(json_extract(tokens_json, '$.uncachedInput'), 0)
+const usageForTurn = (cost = 'sum(estimated_cost_usd)') => `
+  SELECT ${cost} costUsd,
+         sum(coalesce(json_extract(tokens_json, '$.uncachedInput'), 0)
            + coalesce(json_extract(tokens_json, '$.cachedInput'), 0)
            + coalesce(json_extract(tokens_json, '$.cacheCreation'), 0)) input,
          sum(coalesce(json_extract(tokens_json, '$.cachedInput'), 0)) cached,
@@ -81,7 +82,9 @@ function mergeChannel(list, name) {
     title: short(`${name || 'OpenBot'} · ${list.map((s) => s.agent).filter(Boolean).join(', ')}`, 60),
     progress: list.find((s) => s.progress)?.progress || null,
     steps: list.flatMap((s) => s.steps).slice(-8),
-    tokens: withTokens.length ? { input: sum('input'), cached: sum('cached'), output: sum('output'), model: withTokens[0].tokens.model } : null,
+    tokens: withTokens.length ? { input: sum('input'), cached: sum('cached'), output: sum('output'),
+      // Mixed models cannot be added as tokens fairly, but money can; null when no member has a price.
+      costUsd: withTokens.some((s) => s.tokens.costUsd != null) ? sum('costUsd') : null, model: withTokens[0].tokens.model } : null,
   };
 }
 
@@ -107,7 +110,8 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
     const { DatabaseSync } = require('node:sqlite');
     db = new DatabaseSync(file, { readOnly: true });
     let usage;
-    try { usage = db.prepare(usageForTurn); } catch {} // Older OpenBot databases may lack usage records.
+    // Older OpenBot databases may lack usage records or their cost column.
+    try { usage = db.prepare(usageForTurn()); } catch { try { usage = db.prepare(usageForTurn('NULL')); } catch {} }
     let channelOf;
     let threadChannel;
     try { channelOf = db.prepare(channelForTurn); threadChannel = db.prepare(channelForThread); } catch {} // Older databases have no channels.
@@ -122,7 +126,7 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
       const provider = providers.get(row.providerSession);
       const cwd = provider?.cwd || row.workspace || '';
       const state = row.waitingAt ? 'waiting' : row.working ? 'working' : 'idle';
-      const current = state === 'working' ? (provider?.current || { kind: '생각', text: '작업 진행 중' }) : null;
+      const current = state === 'working' ? (provider?.current || { kind: '생각', text: 'Working' }) : null;
       const title = row.title && row.title !== row.agent ? [row.agent, row.title].filter(Boolean).join(' · ') : row.agent;
       const tokens = usage?.get(row.agentId, row.turnId, row.providerSessionId);
       const since = Date.parse(row.waitingAt || (row.working ? row.startedAt : row.completedAt)) || now;
@@ -135,7 +139,7 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
         prompt: short(row.prompt, 320) || provider?.prompt || null,
         note: provider?.note || null, steps: provider?.steps || [],
         progress: readProgress(row.plan) || provider?.progress || null,
-        tokens: tokens?.input != null ? { ...tokens, model: row.model } : null,
+        tokens: tokens?.input != null ? { ...tokens, costUsd: tokens.costUsd ?? null, model: row.model } : null,
         agent: row.agent, channel,
       }];
     });

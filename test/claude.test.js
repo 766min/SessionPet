@@ -30,12 +30,12 @@ test('reads active work from the transcript and keeps parallel tools active unti
     tool('mcp', 'mcp__local_api__get_status'));
   assert.deepEqual(current(), { kind: 'MCP', text: 'local api · get status' });
   append('user', result('mcp'));
-  assert.deepEqual(current(), { kind: '메모리', text: 'notes.md 읽기' });
+  assert.deepEqual(current(), { kind: '메모리', text: 'Reading notes.md' });
   append('user', result('memory'));
   assert.equal(current().kind, '생각');
 
   append('assistant', tool('server', 'PowerShell', { command: 'Invoke-RestMethod https://example.test/jobs?token=private' }));
-  assert.deepEqual(current(), { kind: '서버', text: 'example.test 접속' });
+  assert.deepEqual(current(), { kind: '서버', text: 'Opening example.test' });
   append('user', result('server'));
   append('assistant', tool('local', 'Bash', { command: 'echo https://example.test' }));
   assert.equal(current().kind, '명령');
