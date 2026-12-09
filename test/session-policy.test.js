@@ -19,10 +19,12 @@ test('all skins use the same basket rule', () => {
   });
 
   const expiry = sessions[0].since + 3 * 60 * 60 * 1000;
+  sessions[2].state = 'waiting';
   assert.deepEqual(partitionSessions(sessions, expiry - 1, () => false), {
-    visible: [sessions[1]], resting: [sessions[0], sessions[2], sessions[3]],
+    visible: sessions.slice(1, 3), resting: [sessions[0], sessions[3]],
   });
-  assert.deepEqual(partitionSessions(sessions, expiry, () => false), { visible: [sessions[1]], resting: [] });
+  assert.deepEqual(partitionSessions(sessions, expiry, () => false), { visible: [], resting: [] });
+  sessions[1].lastActivity = expiry - 1;
   sessions[3].lastActivity = expiry - 1;
   assert.deepEqual(partitionSessions(sessions, expiry, () => false), { visible: [sessions[1]], resting: [sessions[3]] });
 });

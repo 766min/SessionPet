@@ -256,7 +256,7 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
     const stampMs = (typeof stamp === 'string' ? Number(stamp) || Date.parse(stamp) : stamp) || 0;
     // Claude Desktop restarts the CLI process for old chats (on app start or when the chat is opened),
     // which resets statusUpdatedAt to "now". An idle session's age is its last real message, not that restart.
-    const since = (!working && st.lastActivity ? st.lastActivity : stampMs) || st.lastActivity || Date.now();
+    const since = ((!working && !waiting && st.lastActivity) || stampMs) || st.lastActivity || Date.now();
     const current = working ? ([...(st.pendingTools?.values() || [])].at(-1) || st.cur || { kind: '생각', text: 'Thinking' }) : null;
     out.push({
       id: s.sessionId,
@@ -266,7 +266,7 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       cwd: s.cwd,
       state: working ? 'working' : waiting ? 'waiting' : 'idle',
       waitingFor: waiting ? (s.waitingFor || null) : null,
-      since: waiting ? stampMs || since : since,
+      since,
       branch: st.branch || branchOf(s.cwd),
       model: st.model || null,
       lastActivity: Math.max(since, st.lastActivity || 0),

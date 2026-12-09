@@ -103,5 +103,9 @@ test('reads active work from the transcript and keeps parallel tools active unti
   assert.equal(waiting.since, askedAt);
   assert.equal(waiting.branch, 'feature/x');
   assert.equal(waiting.model, 'example-model');
-  assert.deepEqual(partitionSessions([waiting], now + RECENT_HISTORY_MS, () => false), { visible: [waiting], resting: [] });
+  const expiry = Date.parse(timestamp) + RECENT_HISTORY_MS;
+  assert.deepEqual(partitionSessions([waiting], expiry - 1, () => false),
+    { visible: [waiting], resting: [] });
+  assert.deepEqual(partitionSessions([waiting], expiry, () => false),
+    { visible: [], resting: [] });
 });
