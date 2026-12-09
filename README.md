@@ -60,7 +60,7 @@ These cards show one pet per main conversation and the request, workspace, model
 - **Header**: the session title, a status chip in English (🤔 thinking 12 min, ✍️ writing, working, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
 Below the header, each row has its label in a left column:
 
-- **NOW / WAIT / LAST**: the one thing to read first, in bold
+- **NOW / WAIT / LAST**: the one thing to read first, in bold soft brown like the title (a step darker than TASK)
   - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …), with the step kind in English after it. Full paths are shortened to the file name. The two steps before it sit below in small grey text.
   - WAIT (💗 pink): the session's last message and what it waits for. Claude Code reports questions and approvals. Codex and OpenBot support explicit questions recorded locally. Grok Build terminal reports permission prompts.
   - LAST (💤 resting): the session's last message
