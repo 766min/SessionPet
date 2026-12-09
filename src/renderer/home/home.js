@@ -48,7 +48,7 @@
           <div class="path"><code title="${esc(p.dir)}">${esc(p.dir)}</code>${p.found ? `<button class="link" data-open="${esc(p.dir)}">폴더 열기</button>` : p.url ? `<button class="link" data-url="${esc(p.url)}">설치 안내</button>` : ''}</div>
           <div class="sw">${swatch(p.animal).map((c) => `<i data-c="${c}"></i>`).join('')}</div>
           <div class="pick" role="radiogroup" aria-label="${esc(p.name)} 동물 고르기">${Object.entries(Skins.ANIMALS).map(([a, v]) =>
-            `<button type="button" id="an-${p.id}-${a}" role="radio" aria-checked="${a === p.animal}" data-animal="${a}" aria-label="${esc(v.name)}" title="${esc(v.name)}${a === p.defaultAnimal ? ' (기본)' : ''}"><i data-skin="${a}-${Skins.paletteNames(a)[0]}"></i></button>`).join('')}</div>
+            `<button type="button" id="an-${p.id}-${a}" role="radio" aria-checked="${a === p.animal}" data-animal="${a}"${p.takenBy?.[a] ? ' disabled' : ''} aria-label="${esc(v.name)}${p.takenBy?.[a] ? ` (${esc(p.takenBy[a])} 사용 중)` : ''}" title="${esc(v.name)}${a === p.defaultAnimal ? ' (기본)' : ''}${p.takenBy?.[a] ? ` · ${esc(p.takenBy[a])}에서 사용 중` : ''}"><i data-skin="${a}-${Skins.paletteNames(a)[0]}"></i></button>`).join('')}</div>
         </div>
         <label class="switch"><input type="checkbox" id="pv-${p.id}" ${p.enabled ? 'checked' : ''}><i></i><span class="sr">${esc(p.name)} 켜기</span></label>`;
       li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.enabled && p.working > 0));
@@ -60,7 +60,10 @@
         render(result);
       });
       li.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', async () => {
-        if (b.dataset.animal !== p.animal) render(await window.home.set('animal:' + p.id, b.dataset.animal));
+        if (b.dataset.animal === p.animal || b.disabled) return;
+        const result = await window.home.set('animal:' + p.id, b.dataset.animal);
+        $('provider-error').textContent = result.error || '';
+        render(result);
       }));
       ul.append(li);
     }

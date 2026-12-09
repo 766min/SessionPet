@@ -7,7 +7,11 @@ const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell } = 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { randomUUID } = require('node:crypto');
 const { readDesktopSessions } = require('../providers');
+const { startApp } = require('./startup');
+const { createHomeSettings } = require('./home-settings');
+const { registerHomeMessages, registerPetMessages } = require('./ipc');
 const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('../providers/hooks/setup');
 const { isRecentSession, partitionSessions } = require('../core/session-policy');
 
@@ -22,6 +26,7 @@ const GAP = 64;                     // spacing between new cats
 // Tools differ only by skin; the one table lives in src/core/skins.js.
 const Skins = require('../core/skins');
 const { pickSkin } = require('../core/skin-order');
+const { takenAnimals, settleAnimals } = require('../core/animal-pick');
 const toolName = (tool) => Skins.tool(tool).name;
 const BASKET_ID = 'resting-basket';
 const posFile = () => path.join(app.getPath('userData'), 'positions.json');
@@ -36,8 +41,10 @@ const PROVIDERS = [
     id, url, dir: () => path.dirname(configPath(id)), probe: () => configPath(id),
   })),
 ].map((p) => ({ ...p, name: Skins.tool(p.id).name }));
+const providerIds = PROVIDERS.map((p) => p.id);
 
 const palettesBySession = new Map();
+const lastPaletteByAnimal = new Map();
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
@@ -46,7 +53,17 @@ const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : se
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
 
 function load(file, fallback) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } }
-function save(file, data) { try { fs.writeFileSync(file, JSON.stringify(data)); } catch {} }
+function save(file, data) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(data), { flag: 'wx' });
+    fs.renameSync(temp, file);
+    return true;
+  } catch {
+    try { fs.rmSync(temp, { force: true }); } catch {}
+    return false;
+  }
+}
 const home = () => { const a = screen.getPrimaryDisplay().workArea; return { x: a.x + a.width - CAT_W - 40, y: a.y + a.height - CAT_H - 8 }; };
 
 function clampCat(p, point = { x: Math.round(p.x + CAT_W / 2), y: Math.round(p.y + CAT_H / 2) }) {
@@ -92,11 +109,12 @@ function savePetPlacement(pet) {
 }
 
 function sessionPalette(id, animal) {
-  const saved = [palettesBySession.get(id), positions[id]].find((skin) => skin?.animal === animal);
+  const assigned = palettesBySession.get(id);
+  if (assigned?.animal === animal) return;
   const others = [...palettesBySession].filter(([other]) => other !== id).map(([, skin]) => skin);
-  const palette = pickSkin(Skins.paletteNames(animal), animal, saved, others);
+  const palette = pickSkin(Skins.paletteNames(animal), animal, positions[id], others, lastPaletteByAnimal.get(animal));
   palettesBySession.set(id, { animal, palette });
-  return palette;
+  lastPaletteByAnimal.set(animal, palette);
 }
 
 function createPet(s) {
@@ -162,23 +180,25 @@ function demoStory(now, m) {
   ];
 }
 
-function tick() {
+const tick = () => refreshPets(DEMO ? demoSessions : readDesktopSessions);
+
+function refreshPets(readSessions) {
   let list;
   const now = Date.now();
-  try { list = DEMO ? demoSessions() : readDesktopSessions(); } catch { list = []; }
+  try { list = readSessions(); } catch { list = []; }
   lastAll = list.filter((s) => isRecentSession(s, now));
   const currentIds = new Set(lastAll.map((s) => s.id));
   for (const id of palettesBySession.keys()) {
     if (!currentIds.has(id)) palettesBySession.delete(id);
   }
   list = lastAll.filter((s) => enabled(s.tool));
-  for (const s of list) {
-    if (positions[s.id]?.palette) sessionPalette(s.id, animalOf(s.tool));
+  const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
+  const hasSavedSkin = (s) => Boolean(positions[s.id]?.palette && positions[s.id].animal === animalOf(s.tool));
+  const allocationOrder = [...list].sort((a, b) => Number(hasSavedSkin(b)) - Number(hasSavedSkin(a)) || byAge(a, b));
+  for (const s of allocationOrder) {
+    sessionPalette(s.id, animalOf(s.tool));
   }
-  list = list.map((s) => {
-    const animal = animalOf(s.tool);
-    return { ...s, animal, palette: sessionPalette(s.id, animal), toolName: toolName(s.tool) };
-  });
+  list = list.map((s) => ({ ...s, ...palettesBySession.get(s.id), toolName: toolName(s.tool) }));
   const { visible, resting } = partitionSessions(list, now, (id) => pets.get(id)?.open || drag?.p.id === id);
   if (resting.length) {
     visible.push({
@@ -195,9 +215,8 @@ function tick() {
     pet.win.destroy();
     pets.delete(id);
   }
-  // Restore saved placements before new pets take their colors or spots.
-  if (!DEMO) visible.sort((a, b) => Number(Boolean(positions[b.id])) - Number(Boolean(positions[a.id]))
-    || (a.startedAt || a.since || now) - (b.startedAt || b.since || now));
+  // Restore saved placements before new pets take their spots.
+  if (!DEMO) visible.sort((a, b) => Number(Boolean(positions[b.id])) - Number(Boolean(positions[a.id])) || byAge(a, b));
   for (const s of visible) {
     // the user picked another animal for this LLM: swap the pet in place, same spot
     const old = pets.get(s.id);
@@ -237,6 +256,9 @@ function homeState(error = null) {
       return {
         id: p.id, name: p.name, animal, animalName: Skins.ANIMALS[animal].name, defaultAnimal: Skins.animalOf(p.id), url: p.url, dir,
         found: fs.existsSync(p.probe(dir)), enabled: enabled(p.id), palettes: Skins.paletteNames(animal),
+        // animal -> name of the other LLM wearing it: the home screen greys those out
+        takenBy: Object.fromEntries([...takenAnimals(providerIds, settings.animals, p.id)]
+          .map(([a, id]) => [a, Skins.tool(id).name])),
         usesHook: Object.hasOwn(HOOK_PROVIDERS, p.id),
         sessions: mine.length, working: mine.filter((s) => s.state === 'working').length,
         waiting: mine.filter((s) => s.state === 'waiting').length,
@@ -281,99 +303,71 @@ const petOf = (e) => [...pets.values()].find((p) => !p.win.isDestroyed() && p.wi
 // installed build: group taskbar buttons and notifications under our own id, not "Electron"
 if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('io.github.sessionpet');
 
-// one app at a time; starting it again opens the home screen
-const firstInstance = SHOT || app.requestSingleInstanceLock();
-if (!firstInstance) app.quit();
-app.on('second-instance', () => openHome());
-
-app.whenReady().then(() => {
-  if (!firstInstance) return;
+function restoreSettings() {
   const saved = load(cfgFile(), {});
   settings = Object.assign(settings, saved);
   settings.providers = settings.providers || {};
   settings.animals = settings.animals && typeof settings.animals === 'object' ? settings.animals : {};
+  // older settings could give two LLMs the same animal: keep the latest pick, move the other one
+  const settled = settleAnimals(providerIds, settings.animals);
+  if (JSON.stringify(settled) !== JSON.stringify(settings.animals)) { settings.animals = settled; save(cfgFile(), settings); }
   if ('showOpenBotSessions' in settings) {
     if (!('openbot' in settings.providers)) settings.providers.openbot = saved.showOpenBotSessions !== false;
     delete settings.showOpenBotSessions;
     save(cfgFile(), settings);
   }
   positions = load(posFile(), {});
+  const homeRequested = process.argv.includes('--home');
+  return DEMO ? homeRequested : !SHOT && (!saved.homeSeen || homeRequested);
+}
+
+function prepareTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png'));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(menuTemplate())));
   tray.on('click', openHome);
+}
 
-  ipcMain.handle('home:get', () => homeState());
-  ipcMain.handle('home:set', (_e, key, value) => {
-    if (key.startsWith('provider:')) {
-      const id = key.slice(9);
-      if (!PROVIDERS.some((p) => p.id === id)) return homeState();
-      if (Object.hasOwn(HOOK_PROVIDERS, id)) {
-        if (DEMO) return homeState('데모에서는 실제 도구 설정을 바꿀 수 없어요.');
-        try { configureHook(id, !!value); } catch {
-          return homeState('연결 설정을 저장하지 못했어요. 설정 파일 형식과 쓰기 권한을 확인해 주세요.');
-        }
-      } else {
-        settings.providers[id] = !!value;
+function connectMessages() {
+  const update = createHomeSettings({
+    settings, providerIds, hookProviders: HOOK_PROVIDERS, demo: DEMO, configureHook,
+    saveSettings: (next) => save(cfgFile(), next),
+    refresh: tick,
+    setOpenAtLogin: (openAtLogin) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin }); },
+  });
+  registerHomeMessages(ipcMain, {
+    homeState, update, providers: PROVIDERS, resetPositions,
+    openPath: (folder) => shell.openPath(folder),
+    openExternal: (url) => shell.openExternal(url),
+    quit: () => app.quit(),
+  });
+  registerPetMessages(ipcMain, {
+    petOf, layout,
+    getDrag: () => drag,
+    setDrag: (value) => { drag = value; },
+    cursorPosition: () => screen.getCursorScreenPoint(),
+    savePlacement: (pet) => { if (!DEMO && !SHOT) savePetPlacement(pet); },
+    showMenu: (pet) => Menu.buildFromTemplate(menuTemplate()).popup(pet ? { window: pet.win } : {}),
+  });
+  screen.on('display-metrics-changed', () => pets.forEach((pet) => layout(pet)));
+}
+
+// A second launch asks the existing app to open Home.
+if (SHOT || app.requestSingleInstanceLock()) {
+  startApp({
+    app, restore: restoreSettings, connect: connectMessages, prepareTray, refresh: tick,
+    openHome: (initialHome) => {
+      openHome();
+      if (initialHome && !DEMO) {
+        settings.homeSeen = true;
         save(cfgFile(), settings);
       }
-      tick();
-    }
-    else if (key.startsWith('animal:')) {
-      const id = key.slice(7);
-      if (PROVIDERS.some((p) => p.id === id) && Object.prototype.hasOwnProperty.call(Skins.ANIMALS, value)) {
-        if (value === Skins.animalOf(id)) delete settings.animals[id]; else settings.animals[id] = value;
-        save(cfgFile(), settings); tick();
-      }
-    }
-    else if (key === 'openAtLogin' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!value });
-    return homeState();
-  });
-  ipcMain.handle('home:open-folder', (_e, p) => { if (PROVIDERS.some((x) => x.dir() === p)) shell.openPath(p); });
-  ipcMain.handle('home:open-link', (_e, u) => { if (PROVIDERS.some((x) => x.url && x.url === u)) shell.openExternal(u); });
-  ipcMain.handle('home:reset-positions', () => resetPositions());
-  ipcMain.handle('home:quit', () => app.quit());
-
-  tick();
-  // first run, or started from the Start menu with --home: show the home screen
-  if (!SHOT && !DEMO && (!saved.homeSeen || process.argv.includes('--home'))) { openHome(); settings.homeSeen = true; save(cfgFile(), settings); }
-  if (process.argv.includes('--home') && DEMO) openHome();
-  setInterval(tick, 1000);
-  screen.on('display-metrics-changed', () => pets.forEach((pet) => layout(pet)));
-
-  ipcMain.on('set-open', (e, v) => {
-    const p = petOf(e);
-    if (!p) return;
-    p.open = !!v;
-    if (!p.open) p.win.setIgnoreMouseEvents(false);
-    layout(p);
-    if (v) p.win.moveTop();
-  });
-  ipcMain.on('hit', (e, on) => { const p = petOf(e); if (p && p.open) p.win.setIgnoreMouseEvents(!(on || drag?.p === p), { forward: true }); });
-  // Mouse drags follow the real cursor (DIP), so mixed-DPI monitors and dropped events cannot make the pet jump.
-  ipcMain.on('drag-start', (e, s) => {
-    const p = petOf(e);
-    if (!p) return;
-    // start and move must read the same coordinate source, or any window/clientX mismatch becomes a fixed offset
-    const from = s.cursor ? screen.getCursorScreenPoint() : s;
-    drag = { p, cursor: !!s.cursor, sx: from.x, sy: from.y, cx: p.pos.x, cy: p.pos.y };
-  });
-  ipcMain.on('drag-move', (e, point) => {
-    if (!drag || petOf(e) !== drag.p) return;
-    const to = drag.cursor ? screen.getCursorScreenPoint() : point;
-    if (!to) return;
-    drag.p.pos = { x: drag.cx + to.x - drag.sx, y: drag.cy + to.y - drag.sy };
-    layout(drag.p, drag.cursor ? to : undefined);
-  });
-  ipcMain.on('drag-end', (e, moved) => {
-    if (!drag || petOf(e) !== drag.p) return;
-    if (moved && !DEMO && !SHOT) savePetPlacement(drag.p);
-    drag = null;
-  });
-  ipcMain.on('menu', (e) => { const p = petOf(e); Menu.buildFromTemplate(menuTemplate()).popup(p ? { window: p.win } : {}); });
-
-  if (SHOT) shotMode();
-});
+    },
+    startPolling: () => setInterval(tick, 1000),
+  }).then(() => { if (SHOT) shotMode(); });
+} else {
+  app.quit();
+}
 
 // screenshot check: open the first cat's bubble, then save every window and its screen position
 async function shotMode() {
