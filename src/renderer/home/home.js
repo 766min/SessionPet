@@ -66,20 +66,25 @@
     ul.innerHTML = '';
     for (const p of d.providers) {
       const li = document.createElement('li');
-      li.className = 'card' + (p.enabled && p.found ? '' : ' dim');
+      // an LLM that is off or missing wears no animal, so the others may pick its one
+      const on = p.active ?? (p.enabled && p.found);
+      const pickTitle = (a, v) => on
+        ? `${esc(v.name)}${a === p.defaultAnimal ? ' (기본)' : ''}${p.takenBy?.[a] ? ` · ${esc(p.takenBy[a])}에서 사용 중` : ''}`
+        : `${esc(v.name)} · 켜면 고를 수 있어요`;
+      li.className = 'card' + (on ? '' : ' dim');
       li.innerHTML = `
-        <div class="pic"></div>
+        <div class="pic${on ? '' : ' none'}"></div>
         <div class="info">
-          <div class="name"><b>${esc(p.name)}</b><span class="animal">${emoji(p.animal)} ${esc(p.animalName)}</span></div>
+          <div class="name"><b>${esc(p.name)}</b><span class="animal">${on ? `${emoji(p.animal)} ${esc(p.animalName)}` : '동물 없음'}</span></div>
           ${status(p)}
           ${limitsHTML(p)}
           <div class="path"><code title="${esc(p.dir)}">${esc(p.dir)}</code>${p.found ? `<button class="link" data-open="${esc(p.dir)}">폴더 열기</button>` : p.url ? `<button class="link" data-url="${esc(p.url)}">설치 안내</button>` : ''}</div>
-          <div class="sw">${swatch(p.animal).map((c) => `<i data-c="${c}"></i>`).join('')}</div>
-          <div class="pick" role="radiogroup" aria-label="${esc(p.name)} 동물 고르기">${Object.entries(Skins.ANIMALS).map(([a, v]) =>
-            `<button type="button" id="an-${p.id}-${a}" role="radio" aria-checked="${a === p.animal}" data-animal="${a}"${p.takenBy?.[a] ? ' disabled' : ''} aria-label="${esc(v.name)}${p.takenBy?.[a] ? ` (${esc(p.takenBy[a])} 사용 중)` : ''}" title="${esc(v.name)}${a === p.defaultAnimal ? ' (기본)' : ''}${p.takenBy?.[a] ? ` · ${esc(p.takenBy[a])}에서 사용 중` : ''}"><i data-skin="${a}-${Skins.paletteNames(a)[0]}"></i></button>`).join('')}</div>
+          ${on ? `<div class="sw">${swatch(p.animal).map((c) => `<i data-c="${c}"></i>`).join('')}</div>` : ''}
+          <div class="pick${on ? '' : ' off'}" role="radiogroup" aria-label="${esc(p.name)} 동물 고르기${on ? '' : ' (꺼져 있음)'}">${Object.entries(Skins.ANIMALS).map(([a, v]) =>
+            `<button type="button" id="an-${p.id}-${a}" role="radio" aria-checked="${on && a === p.animal}" data-animal="${a}"${!on || p.takenBy?.[a] ? ' disabled' : ''} aria-label="${esc(v.name)}${on && p.takenBy?.[a] ? ` (${esc(p.takenBy[a])} 사용 중)` : ''}" title="${pickTitle(a, v)}"><i data-skin="${a}-${Skins.paletteNames(a)[0]}"></i></button>`).join('')}</div>
         </div>
         <label class="switch"><input type="checkbox" id="pv-${p.id}" ${p.enabled ? 'checked' : ''}><i></i><span class="sr">${esc(p.name)} 켜기</span></label>`;
-      li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.enabled && p.working > 0));
+      if (on) li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.working > 0));
       li.querySelectorAll('.sw i').forEach((i) => { i.style.background = i.dataset.c; });
       li.querySelectorAll('.lb i').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
       li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../../../assets/skins/${i.dataset.skin}.png)`; });

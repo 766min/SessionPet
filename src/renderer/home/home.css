@@ -60,6 +60,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 /* worn by another LLM: one animal per LLM */
 .pick button:disabled { cursor: not-allowed; background: #f3e7d6; }
 .pick button:disabled i { opacity: .15; filter: grayscale(1); }
+/* LLM switched off or missing: it wears no animal until it is switched on */
+.pic.none::before { content: ""; width: 34px; height: 34px; border-radius: 50%; border: 2px dashed var(--line); }
+.pick.off button:disabled { cursor: default; }
+.pick.off button:disabled i { opacity: .3; }
 .more { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
 .plus { font-size: 26px; color: var(--muted); }
 
