@@ -18,6 +18,9 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0"
   },
+  "overrides": {
+    "tar": ">=8.0.2"
+  },
   "build": {
     "appId": "io.github.sessionpet",
     "productName": "Session Pet",
