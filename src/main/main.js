@@ -7,9 +7,13 @@ const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell } = 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readDesktopSessions } = require('../providers');
+const { randomUUID } = require('node:crypto');
+const { readDesktopSessions, readPlanLimits } = require('../providers');
+const { startApp } = require('./startup');
+const { createHomeSettings } = require('./home-settings');
+const { registerHomeMessages, registerPetMessages } = require('./ipc');
 const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('../providers/hooks/setup');
-const { isRecentSession, partitionSessions } = require('../core/session-policy');
+const { isRecentSession, partitionSessions, REST_AFTER_MS } = require('../core/session-policy');
 
 const DEMO = process.argv.includes('--demo');
 const SHOT = (process.argv.find((x) => x.startsWith('--shot=')) || '').slice(7);
@@ -22,6 +26,7 @@ const GAP = 64;                     // spacing between new cats
 // Tools differ only by skin; the one table lives in src/core/skins.js.
 const Skins = require('../core/skins');
 const { pickSkin } = require('../core/skin-order');
+const { takenAnimals, settleAnimals } = require('../core/animal-pick');
 const toolName = (tool) => Skins.tool(tool).name;
 const BASKET_ID = 'resting-basket';
 const posFile = () => path.join(app.getPath('userData'), 'positions.json');
@@ -36,17 +41,30 @@ const PROVIDERS = [
     id, url, dir: () => path.dirname(configPath(id)), probe: () => configPath(id),
   })),
 ].map((p) => ({ ...p, name: Skins.tool(p.id).name }));
+const providerIds = PROVIDERS.map((p) => p.id);
 
-const palettesBySession = new Map();
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
 let homeWin = null, lastAll = [];
 const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : settings.providers[id] !== false;
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
+const found = (p) => fs.existsSync(p.probe(p.dir()));
+// only LLMs that are switched on and found hold an animal; the rest leave theirs free for others
+const activeIds = () => PROVIDERS.filter((p) => enabled(p.id) && found(p)).map((p) => p.id);
 
 function load(file, fallback) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } }
-function save(file, data) { try { fs.writeFileSync(file, JSON.stringify(data)); } catch {} }
+function save(file, data) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(data), { flag: 'wx' });
+    fs.renameSync(temp, file);
+    return true;
+  } catch {
+    try { fs.rmSync(temp, { force: true }); } catch {}
+    return false;
+  }
+}
 const home = () => { const a = screen.getPrimaryDisplay().workArea; return { x: a.x + a.width - CAT_W - 40, y: a.y + a.height - CAT_H - 8 }; };
 
 function clampCat(p, point = { x: Math.round(p.x + CAT_W / 2), y: Math.round(p.y + CAT_H / 2) }) {
@@ -91,14 +109,6 @@ function savePetPlacement(pet) {
   save(posFile(), positions);
 }
 
-function sessionPalette(id, animal) {
-  const saved = [palettesBySession.get(id), positions[id]].find((skin) => skin?.animal === animal);
-  const others = [...palettesBySession].filter(([other]) => other !== id).map(([, skin]) => skin);
-  const palette = pickSkin(Skins.paletteNames(animal), animal, saved, others);
-  palettesBySession.set(id, { animal, palette });
-  return palette;
-}
-
 function createPet(s) {
   const animal = s.id === BASKET_ID ? 'basket' : s.animal || animalOf(s.tool);
   const saved = positions[s.id];
@@ -130,15 +140,15 @@ function send(pet) {
 function demoSessions() {
   const now = Date.now(), m = 60000;
   return [
-    { id: 'd1', tool: 'claude-code', title: '로그인 버그 고치기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', branch: 'fix/login-refresh', model: 'claude-opus-5-5', since: now - 12 * m, activity: 'auth.ts 수정 중', prompt: '로그인한 뒤 새로고침하면 로그인이 풀리는 버그 고쳐줘. 테스트도 같이 돌려줘', progress: { done: 3, total: 5, current: '테스트 실행 중' }, note: '새로고침할 때 토큰을 저장소에서 다시 읽지 않는 게 원인이었어요. auth.ts를 고친 뒤 테스트를 돌려 볼게요.', steps: [{ kind: '메모리', text: 'CLAUDE.md 읽기' }, { kind: '수정', text: 'auth.ts 수정' }, { kind: '명령', text: 'npm test 실행' }], current: { kind: '생각', text: '결과 보고 생각하는 중' } },
-    { id: 'd2', tool: 'claude-code', title: 'README 정리', project: 'voice-mail-miniagent', cwd: 'C:\\work\\voice-mail-miniagent', state: 'waiting', waitingFor: 'input needed', branch: 'docs/readme-windows', model: 'claude-sonnet-5-5', since: now - 3 * m, activity: 'README.md 수정 중', prompt: 'README 설치 방법을 윈도우 기준으로 다시 써줘. PowerShell 명령으로 바꾸고, 파이썬 버전 확인하는 단계도 넣어줘', progress: null, note: null, steps: [{ kind: '웹', text: 'docs.python.org 접속' }, { kind: 'MCP', text: 'github · get file contents' }], current: { kind: 'MCP', text: 'github · get file contents' } },
+    { id: 'd1', tool: 'claude-code', title: '로그인 버그 고치기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', branch: 'fix/login-refresh', model: 'claude-opus-5-5', since: now - 12 * m, activity: 'auth.ts 수정 중', prompt: '로그인한 뒤 새로고침하면 로그인이 풀리는 버그 고쳐줘. 테스트도 같이 돌려줘', progress: { done: 3, total: 5, current: '테스트 실행 중' }, note: '새로고침할 때 토큰을 저장소에서 다시 읽지 않는 게 원인이었어요. auth.ts를 고친 뒤 테스트를 돌려 볼게요.', steps: [{ kind: '메모리', text: 'Reading CLAUDE.md' }, { kind: '수정', text: 'Editing auth.ts' }, { kind: '명령', text: 'Running npm test' }], current: { kind: '생각', text: 'Reviewing results' } },
+    { id: 'd2', tool: 'claude-code', title: 'README 정리', project: 'voice-mail-miniagent', cwd: 'C:\\work\\voice-mail-miniagent', state: 'waiting', waitingFor: 'input needed', branch: 'docs/readme-windows', model: 'claude-sonnet-5-5', since: now - 3 * m, activity: 'README.md 수정 중', prompt: 'README 설치 방법을 윈도우 기준으로 다시 써줘. PowerShell 명령으로 바꾸고, 파이썬 버전 확인하는 단계도 넣어줘', progress: null, note: null, steps: [{ kind: '웹', text: 'Opening docs.python.org' }, { kind: 'MCP', text: 'github · get file contents' }], current: { kind: 'MCP', text: 'github · get file contents' } },
     { id: 'd3', tool: 'claude-code', title: '데이터 분석 노트북', project: 'rag-study', cwd: 'C:\\work\\rag-study', state: 'idle', since: now - 41 * m, activity: null, prompt: '결과 그래프 그려줘', progress: { done: 4, total: 4, current: null }, note: '월별 정확도 그래프를 results.png로 저장했어요.', steps: [] },
-    { id: 'd4', tool: 'codex', title: 'API 응답 속도 개선', project: 'shop-api', cwd: 'C:\\work\\shop-api', state: 'working', branch: 'perf/orders-query', model: 'gpt-6.2-sol', since: now - 7 * m, prompt: '주문 목록 API가 느린데 원인 찾아서 고쳐줘', note: 'N+1 쿼리가 원인이라 주문 조회를 한 번에 묶는 중이에요.', steps: [{ kind: '서버', text: 'psql 로 실행 계획 확인' }, { kind: '수정', text: 'orders.py 수정' }], current: { kind: '수정', text: 'orders.py 수정' }, progress: { done: 1, total: 3, current: '쿼리 묶기' } },
+    { id: 'd4', tool: 'codex', title: 'API 응답 속도 개선', project: 'shop-api', cwd: 'C:\\work\\shop-api', state: 'working', branch: 'perf/orders-query', model: 'gpt-6.2-sol', since: now - 7 * m, prompt: '주문 목록 API가 느린데 원인 찾아서 고쳐줘', note: 'N+1 쿼리가 원인이라 주문 조회를 한 번에 묶는 중이에요.', steps: [{ kind: '서버', text: 'Checking the query plan with psql' }, { kind: '수정', text: 'Editing orders.py' }], current: { kind: '수정', text: 'Editing orders.py' }, progress: { done: 1, total: 3, current: '쿼리 묶기' } },
     { id: 'd5', tool: 'openbot', title: 'BackEnd', project: 'backend-agent', cwd: 'C:\\work\\backend-agent', state: 'working', since: now - 2 * m, prompt: '세션 상태를 읽는 코드 검토해줘', note: null, steps: [{ kind: 'MCP', text: 'openbot · channel history' }, { kind: '메모리', text: 'openbot · search memories' }], current: { kind: '메모리', text: 'openbot · search memories' }, progress: null },
-    { id: 'd6', tool: 'gemini', title: '이미지 캡션 만들기', project: 'photo-album', cwd: 'C:\\work\\photo-album', state: 'working', since: now - 5 * m, prompt: '사진 폴더의 사진마다 한 줄 설명 붙여줘', note: '48장 중 20장까지 설명을 붙였어요.', steps: [{ kind: '읽기', text: 'photos/ 폴더 읽기' }], current: { kind: '수정', text: 'captions.json 쓰기' }, progress: { done: 20, total: 48, current: '사진 설명 쓰기' } },
-    { id: 'd7', tool: 'cursor', title: '버튼 디자인 바꾸기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', since: now - 1 * m, prompt: '결제 버튼을 둥글고 크게 바꿔줘', note: null, steps: [{ kind: '검색', text: 'Button 컴포넌트 찾기' }], current: { kind: '수정', text: 'Button.tsx 수정' }, progress: null },
+    { id: 'd6', tool: 'gemini', title: '이미지 캡션 만들기', project: 'photo-album', cwd: 'C:\\work\\photo-album', state: 'working', since: now - 5 * m, prompt: '사진 폴더의 사진마다 한 줄 설명 붙여줘', note: '48장 중 20장까지 설명을 붙였어요.', steps: [{ kind: '읽기', text: 'Reading photos/' }], current: { kind: '수정', text: 'Editing captions.json' }, progress: { done: 20, total: 48, current: '사진 설명 쓰기' } },
+    { id: 'd7', tool: 'cursor', title: '버튼 디자인 바꾸기', project: 'shop-web', cwd: 'C:\\work\\shop-web', state: 'working', since: now - 1 * m, prompt: '결제 버튼을 둥글고 크게 바꿔줘', note: null, steps: [{ kind: '검색', text: 'Searching code: Button' }], current: { kind: '수정', text: 'Editing Button.tsx' }, progress: null },
     ...demoStory(now, m),
-    // resting 30+ minutes: these wait in the basket
+    // resting past the basket time: these wait in the basket
     { id: 'd10', tool: 'codex', title: '배포 스크립트 점검', project: 'infra', cwd: 'C:\\work\\infra', state: 'idle', since: now - 95 * m, prompt: '배포 스크립트에 빠진 단계 있는지 봐줘', note: '빠진 단계는 없었어요.', steps: [] },
     { id: 'd11', tool: 'gemini', title: '회의록 요약', project: 'notes', cwd: 'C:\\work\\notes', state: 'idle', since: now - 3 * 60 * m, prompt: '어제 회의록 세 줄로 요약해줘', note: '요약을 summary.md에 저장했어요.', steps: [] },
   ];
@@ -147,45 +157,53 @@ function demoSessions() {
 // a looping 90-second story so the demo shows the rules moving, not just standing still
 function demoStory(now, m) {
   const t = Math.floor((now - DEMO_START) / 1000) % 90;
-  // rabbit: works, stops and rests, rests 30 minutes (sped up) and walks into the basket, then works again
+  // rabbit: works, stops and rests, rests until the basket time (sped up) and walks into the basket, then works again
   const rabbit = t < 20
-    ? { state: 'working', since: now - 4 * m, current: { kind: '명령', text: 'npm test 실행' }, note: '테스트를 돌리는 중이에요.' }
+    ? { state: 'working', since: now - 4 * m, current: { kind: '명령', text: 'Running npm test' }, note: '테스트를 돌리는 중이에요.' }
     : t < 60
-      ? { state: 'idle', since: now - (29 * 60 + 40) * 1000 - (t - 20) * 1000 * 0.75, note: '테스트 9개 모두 통과했어요.' }
-      : { state: 'working', since: now - (t - 60) * 1000, current: { kind: '생각', text: '다음 작업 정리 중' }, note: '다시 일을 시작했어요.' };
+      ? { state: 'idle', since: now - (REST_AFTER_MS - 20 * 1000) - (t - 20) * 1000 * 0.75, note: '테스트 9개 모두 통과했어요.' }
+      : { state: 'working', since: now - (t - 60) * 1000, current: { kind: '생각', text: 'Planning the next step' }, note: '다시 일을 시작했어요.' };
   // the cat swaps between working and resting every 15 seconds
   const blink = Math.floor(t / 15) % 2 === 0;
   return [
-    { id: 'd8', tool: 'openbot', title: 'QA Tester', project: 'session-pet', cwd: 'C:\\work\\session-pet', prompt: '체크리스트대로 테스트 돌려줘', steps: [{ kind: '명령', text: 'npm test 실행' }], progress: null, ...rabbit },
-    { id: 'd9', tool: 'claude-code', title: '오타 고치기', project: 'blog', cwd: 'C:\\work\\blog', prompt: '글 오타 찾아서 고쳐줘', steps: [{ kind: '읽기', text: 'post.md 읽기' }], progress: null,
-      ...(blink ? { state: 'working', since: now - 2 * m, current: { kind: '수정', text: 'post.md 수정' }, note: null } : { state: 'idle', since: now - (t % 15) * 1000, note: '오타 3개를 고쳤어요.' }) },
+    { id: 'd8', tool: 'openbot', title: 'QA Tester', project: 'session-pet', cwd: 'C:\\work\\session-pet', prompt: '체크리스트대로 테스트 돌려줘', steps: [{ kind: '명령', text: 'Running npm test' }], progress: null, ...rabbit },
+    { id: 'd9', tool: 'claude-code', title: '오타 고치기', project: 'blog', cwd: 'C:\\work\\blog', prompt: '글 오타 찾아서 고쳐줘', steps: [{ kind: '읽기', text: 'Reading post.md' }], progress: null,
+      ...(blink ? { state: 'working', since: now - 2 * m, current: { kind: '수정', text: 'Editing post.md' }, note: null } : { state: 'idle', since: now - (t % 15) * 1000, note: '오타 3개를 고쳤어요.' }) },
   ];
 }
 
-function tick() {
+const tick = () => refreshPets(DEMO ? demoSessions : readDesktopSessions);
+
+function refreshPets(readSessions) {
   let list;
   const now = Date.now();
-  try { list = DEMO ? demoSessions() : readDesktopSessions(); } catch { list = []; }
+  try { list = readSessions(); } catch { list = []; }
   lastAll = list.filter((s) => isRecentSession(s, now));
-  const currentIds = new Set(lastAll.map((s) => s.id));
-  for (const id of palettesBySession.keys()) {
-    if (!currentIds.has(id)) palettesBySession.delete(id);
-  }
-  list = lastAll.filter((s) => enabled(s.tool));
-  for (const s of list) {
-    if (positions[s.id]?.palette) sessionPalette(s.id, animalOf(s.tool));
-  }
-  list = list.map((s) => {
-    const animal = animalOf(s.tool);
-    return { ...s, animal, palette: sessionPalette(s.id, animal), toolName: toolName(s.tool) };
-  });
+  list = lastAll.filter((s) => enabled(s.tool))
+    .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
+  const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
   const { visible, resting } = partitionSessions(list, now, (id) => pets.get(id)?.open || drag?.p.id === id);
+  // Reserve the skins of pets staying on screen before assigning any new ones.
+  const worn = [];
+  for (const s of visible) {
+    const old = pets.get(s.id);
+    if (old?.animal !== s.animal) continue;
+    s.palette = old.palette;
+    worn.push(s);
+  }
+  for (const s of visible.filter((s) => !s.palette).sort(byAge)) {
+    s.palette = pickSkin(Skins.paletteNames(s.animal), s.animal, worn);
+    worn.push(s);
+  }
   if (resting.length) {
     visible.push({
       id: BASKET_ID,
       title: '쉬는 세션',
-      // each resting session keeps the skin it wore on the desktop
-      resting,
+      // Keep the last look for the basket preview without reserving its skin.
+      resting: resting.map((s) => {
+        const previous = pets.get(s.id) ?? positions[s.id];
+        return { ...s, palette: previous?.animal === s.animal ? previous.palette : undefined };
+      }),
     });
   }
   const alive = new Set(visible.map((s) => s.id));
@@ -195,9 +213,8 @@ function tick() {
     pet.win.destroy();
     pets.delete(id);
   }
-  // Restore saved placements before new pets take their colors or spots.
-  if (!DEMO) visible.sort((a, b) => Number(Boolean(positions[b.id])) - Number(Boolean(positions[a.id]))
-    || (a.startedAt || a.since || now) - (b.startedAt || b.since || now));
+  // Restore saved placements before new pets take their spots.
+  if (!DEMO) visible.sort((a, b) => Number(Boolean(positions[b.id])) - Number(Boolean(positions[a.id])) || byAge(a, b));
   for (const s of visible) {
     // the user picked another animal for this LLM: swap the pet in place, same spot
     const old = pets.get(s.id);
@@ -227,6 +244,8 @@ function resetPositions() {
 }
 
 function homeState(error = null) {
+  const limits = DEMO ? {} : readPlanLimits();
+  const active = activeIds();
   return {
     error,
     version: app.getVersion(),
@@ -236,10 +255,15 @@ function homeState(error = null) {
       const dir = p.dir(), mine = lastAll.filter((s) => s.tool === p.id), animal = animalOf(p.id);
       return {
         id: p.id, name: p.name, animal, animalName: Skins.ANIMALS[animal].name, defaultAnimal: Skins.animalOf(p.id), url: p.url, dir,
-        found: fs.existsSync(p.probe(dir)), enabled: enabled(p.id), palettes: Skins.paletteNames(animal),
+        found: fs.existsSync(p.probe(dir)), enabled: enabled(p.id), active: active.includes(p.id), palettes: Skins.paletteNames(animal),
+        // animal -> name of the other switched-on LLM wearing it: the home screen greys those out
+        takenBy: Object.fromEntries([...takenAnimals(active, settings.animals, p.id)]
+          .map(([a, id]) => [a, Skins.tool(id).name])),
         usesHook: Object.hasOwn(HOOK_PROVIDERS, p.id),
         sessions: mine.length, working: mine.filter((s) => s.state === 'working').length,
         waiting: mine.filter((s) => s.state === 'waiting').length,
+        // account plan limits ({ plan, windows: [{ id: '5h' | 'week', usedPercent, resetsAt }] }) or null
+        limits: limits[p.id] || null,
       };
     }),
   };
@@ -281,99 +305,71 @@ const petOf = (e) => [...pets.values()].find((p) => !p.win.isDestroyed() && p.wi
 // installed build: group taskbar buttons and notifications under our own id, not "Electron"
 if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('io.github.sessionpet');
 
-// one app at a time; starting it again opens the home screen
-const firstInstance = SHOT || app.requestSingleInstanceLock();
-if (!firstInstance) app.quit();
-app.on('second-instance', () => openHome());
-
-app.whenReady().then(() => {
-  if (!firstInstance) return;
+function restoreSettings() {
   const saved = load(cfgFile(), {});
   settings = Object.assign(settings, saved);
   settings.providers = settings.providers || {};
   settings.animals = settings.animals && typeof settings.animals === 'object' ? settings.animals : {};
+  // older settings could give two LLMs the same animal: keep the latest pick, move the other one
+  const settled = settleAnimals(activeIds(), settings.animals);
+  if (JSON.stringify(settled) !== JSON.stringify(settings.animals)) { settings.animals = settled; save(cfgFile(), settings); }
   if ('showOpenBotSessions' in settings) {
     if (!('openbot' in settings.providers)) settings.providers.openbot = saved.showOpenBotSessions !== false;
     delete settings.showOpenBotSessions;
     save(cfgFile(), settings);
   }
   positions = load(posFile(), {});
+  const homeRequested = process.argv.includes('--home');
+  return DEMO ? homeRequested : !SHOT && (!saved.homeSeen || homeRequested);
+}
+
+function prepareTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png'));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(menuTemplate())));
   tray.on('click', openHome);
+}
 
-  ipcMain.handle('home:get', () => homeState());
-  ipcMain.handle('home:set', (_e, key, value) => {
-    if (key.startsWith('provider:')) {
-      const id = key.slice(9);
-      if (!PROVIDERS.some((p) => p.id === id)) return homeState();
-      if (Object.hasOwn(HOOK_PROVIDERS, id)) {
-        if (DEMO) return homeState('데모에서는 실제 도구 설정을 바꿀 수 없어요.');
-        try { configureHook(id, !!value); } catch {
-          return homeState('연결 설정을 저장하지 못했어요. 설정 파일 형식과 쓰기 권한을 확인해 주세요.');
-        }
-      } else {
-        settings.providers[id] = !!value;
+function connectMessages() {
+  const update = createHomeSettings({
+    settings, providerIds, activeIds, hookProviders: HOOK_PROVIDERS, demo: DEMO, configureHook,
+    saveSettings: (next) => save(cfgFile(), next),
+    refresh: tick,
+    setOpenAtLogin: (openAtLogin) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin }); },
+  });
+  registerHomeMessages(ipcMain, {
+    homeState, update, providers: PROVIDERS, resetPositions,
+    openPath: (folder) => shell.openPath(folder),
+    openExternal: (url) => shell.openExternal(url),
+    quit: () => app.quit(),
+  });
+  registerPetMessages(ipcMain, {
+    petOf, layout,
+    getDrag: () => drag,
+    setDrag: (value) => { drag = value; },
+    cursorPosition: () => screen.getCursorScreenPoint(),
+    savePlacement: (pet) => { if (!DEMO && !SHOT) savePetPlacement(pet); },
+    showMenu: (pet) => Menu.buildFromTemplate(menuTemplate()).popup(pet ? { window: pet.win } : {}),
+  });
+  screen.on('display-metrics-changed', () => pets.forEach((pet) => layout(pet)));
+}
+
+// A second launch asks the existing app to open Home.
+if (SHOT || app.requestSingleInstanceLock()) {
+  startApp({
+    app, restore: restoreSettings, connect: connectMessages, prepareTray, refresh: tick,
+    openHome: (initialHome) => {
+      openHome();
+      if (initialHome && !DEMO) {
+        settings.homeSeen = true;
         save(cfgFile(), settings);
       }
-      tick();
-    }
-    else if (key.startsWith('animal:')) {
-      const id = key.slice(7);
-      if (PROVIDERS.some((p) => p.id === id) && Object.prototype.hasOwnProperty.call(Skins.ANIMALS, value)) {
-        if (value === Skins.animalOf(id)) delete settings.animals[id]; else settings.animals[id] = value;
-        save(cfgFile(), settings); tick();
-      }
-    }
-    else if (key === 'openAtLogin' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!value });
-    return homeState();
-  });
-  ipcMain.handle('home:open-folder', (_e, p) => { if (PROVIDERS.some((x) => x.dir() === p)) shell.openPath(p); });
-  ipcMain.handle('home:open-link', (_e, u) => { if (PROVIDERS.some((x) => x.url && x.url === u)) shell.openExternal(u); });
-  ipcMain.handle('home:reset-positions', () => resetPositions());
-  ipcMain.handle('home:quit', () => app.quit());
-
-  tick();
-  // first run, or started from the Start menu with --home: show the home screen
-  if (!SHOT && !DEMO && (!saved.homeSeen || process.argv.includes('--home'))) { openHome(); settings.homeSeen = true; save(cfgFile(), settings); }
-  if (process.argv.includes('--home') && DEMO) openHome();
-  setInterval(tick, 1000);
-  screen.on('display-metrics-changed', () => pets.forEach((pet) => layout(pet)));
-
-  ipcMain.on('set-open', (e, v) => {
-    const p = petOf(e);
-    if (!p) return;
-    p.open = !!v;
-    if (!p.open) p.win.setIgnoreMouseEvents(false);
-    layout(p);
-    if (v) p.win.moveTop();
-  });
-  ipcMain.on('hit', (e, on) => { const p = petOf(e); if (p && p.open) p.win.setIgnoreMouseEvents(!(on || drag?.p === p), { forward: true }); });
-  // Mouse drags follow the real cursor (DIP), so mixed-DPI monitors and dropped events cannot make the pet jump.
-  ipcMain.on('drag-start', (e, s) => {
-    const p = petOf(e);
-    if (!p) return;
-    // start and move must read the same coordinate source, or any window/clientX mismatch becomes a fixed offset
-    const from = s.cursor ? screen.getCursorScreenPoint() : s;
-    drag = { p, cursor: !!s.cursor, sx: from.x, sy: from.y, cx: p.pos.x, cy: p.pos.y };
-  });
-  ipcMain.on('drag-move', (e, point) => {
-    if (!drag || petOf(e) !== drag.p) return;
-    const to = drag.cursor ? screen.getCursorScreenPoint() : point;
-    if (!to) return;
-    drag.p.pos = { x: drag.cx + to.x - drag.sx, y: drag.cy + to.y - drag.sy };
-    layout(drag.p, drag.cursor ? to : undefined);
-  });
-  ipcMain.on('drag-end', (e, moved) => {
-    if (!drag || petOf(e) !== drag.p) return;
-    if (moved && !DEMO && !SHOT) savePetPlacement(drag.p);
-    drag = null;
-  });
-  ipcMain.on('menu', (e) => { const p = petOf(e); Menu.buildFromTemplate(menuTemplate()).popup(p ? { window: p.win } : {}); });
-
-  if (SHOT) shotMode();
-});
+    },
+    startPolling: () => setInterval(tick, 1000),
+  }).then(() => { if (SHOT) shotMode(); });
+} else {
+  app.quit();
+}
 
 // screenshot check: open the first cat's bubble, then save every window and its screen position
 async function shotMode() {

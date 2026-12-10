@@ -6,7 +6,9 @@ When Session Pet detects that a session needs your input, its pet keeps moving w
 A small emoji over a busy pet shows the kind of work (🤔 thinking, ✏️ editing, 🌐 web …).
 Click a pet to see what that session is doing.
 
-Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time.
+User guide (Korean): [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+
+Each LLM gets its own animal. Pick it on the **Home** screen, and change it any time. Two LLMs that are on never share an animal. An LLM that is switched off, or not found on this computer, holds no animal, so the others can pick its one. Switch it back on and it keeps its old animal if that is still free, or moves to a free one.
 
 ## Pets
 
@@ -57,24 +59,33 @@ These cards show one pet per main conversation and the request, workspace, model
 
 ## What the bubble shows
 
-- **Header**: the session title, a status chip (working 12 min, 💗 waiting 3 min, 💤 ended 41 min ago) and the tool name
+- **Header**: the session title, a status chip with the state word in capitals (🤔 THINKING 12 min, ✍️ WRITING, WORKING, 💗 WAITING 3 min, 💤 ENDED 41 min ago) and the tool name
 Below the header, each row has its label in a left column:
 
-- **NOW / WAIT / LAST**: the one thing to read first, in bold
-  - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …). Full paths are shortened to the file name. The two steps before it sit below in small grey text.
+- **NOW / WAIT / LAST**: the one thing to read first, in bold soft brown like the title (a step darker than TASK)
+  - NOW (working): the current step with its emoji (🤔 thinking, 🔌 MCP, 🧠 memory, 🖥️ server, 🌐 web, ✏️ edit …), led by a small uppercase kind tag, like `🤔 THINKING - Reviewing results`. Full paths are shortened to the file name. The two steps before it sit below in small grey text.
   - WAIT (💗 pink): the session's last message and what it waits for. Claude Code reports questions and approvals. Codex and OpenBot support explicit questions recorded locally. Grok Build terminal reports permission prompts.
   - LAST (💤 resting): the session's last message
 - **TODO**: a bar and `3/5` (done/total), when the LLM keeps a to-do list
 - **TASK**: what you asked the session, up to three lines in grey, under a thin line
-- **Bottom line**: model, git branch, tokens used in the last request and folder. Hover the tokens for the input/output split, or the folder for its full path.
+- **Bottom line**: model, git branch, new tokens used in the last request and the folder name only. New tokens leave out cache reads (the same conversation read again at every step).  No dollar cost is shown for any LLM. Hover the tokens for the input/output/cache split, or the folder for its full path.
 
-Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel still has one pet for its directly assigned work.
+Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel has one pet, which also tracks active delegated work when the directly assigned agents stop.
 
 Sessions waiting for you come first, then working ones, then resting ones.
-A session that rests for 30 minutes moves to the basket, and leaves it 3 hours after its last activity.
-A waiting session never moves to the basket, however long it waits.
+A session that rests for 20 minutes moves to the basket. The app hides any session after 3 hours without recorded activity.
+A waiting session stays on the desktop until it resumes or expires.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
+
+## Plan limits on the home window
+
+The home window shows how much of your plan is left, once per tool rather than on every pet.
+
+- **Codex**: the plan name and a bar for each window it reports (5-hour and weekly), with the percent left and when it resets. A plan with only a weekly window shows that one bar. The bar turns amber at 30% left and red at 10%.
+- **Claude Code**: shows `한도 정보 없음` (no limit info) for now. Its limits are not in the session logs.
+- **No limits reported** (API keys, some free plans): `한도 정보 없음`. Nothing is guessed.
+- OpenBot and the hook-based tools show no bar: they use several models or report no plan.
 
 ## Privacy
 

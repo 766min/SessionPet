@@ -131,7 +131,7 @@
     act.hidden = !emoji;
     if (act.textContent !== emoji) act.textContent = emoji;
     act.classList.toggle('wait', waiting);
-    const label = `[${s.title}] ${waiting ? '나를 기다리는 중' : w ? `작업 중${s.current?.kind ? ` (${s.current.kind})` : ''}` : '쉬는 중'}`;
+    const label = `[${s.title}] ${waiting ? '나를 기다리는 중' : w ? `작업 중${s.current?.kind ? ` (${kindEn(s.current.kind)})` : ''}` : '쉬는 중'}`;
     catEl.title = label;
     catEl.setAttribute('aria-label', `${s.toolName || ''} ${label}. 눌러서 보기`);
     if (open && L && L.open) render();
@@ -144,11 +144,23 @@
     if (m < 60) return `${m}분`;
     return `${Math.floor(m / 60)}시간 ${m % 60}분`;
   }
+  // the status chip reads in English, like the step labels: 12 min, 1 h 5 min
+  function agoEn(ms) {
+    const m = Math.floor(Math.max(0, ms) / 60000);
+    if (m < 1) return '<1 min';
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  }
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const KIND_EMOJI = {
     '생각': '🤔', '답변': '✍️', 'MCP': '🔌', '메모리': '🧠', '서버': '🖥️', '웹': '🌐', '수정': '✏️',
     '명령': '⌨️', '읽기': '📖', '검색': '🔍', '도우미': '🤝', '할 일': '📋', '스킬': '🧩', '대기': '⏳',
   };
+  // readers name step kinds in Korean; the bubble tags the current step with an English kind label
+  const KIND_EN = {
+    '생각': 'THINKING', '답변': 'WRITING', 'MCP': 'MCP', '메모리': 'MEMORY', '서버': 'SERVER', '웹': 'WEB', '수정': 'EDIT',
+    '명령': 'COMMAND', '읽기': 'READ', '검색': 'SEARCH', '도우미': 'AGENT', '할 일': 'TODO', '스킬': 'SKILL', '대기': 'WAIT', '도구': 'TOOL',
+  };
+  const kindEn = (k) => KIND_EN[k] || k || '';
   // why a session waits for the user
   const WAIT_REASON = {
     'input needed': '내 답이나 허락을 기다려요',
@@ -159,7 +171,8 @@
   };
   // full paths are long; inside a step only the file name matters
   const shortPath = (t) => String(t ?? '').replace(/(?:[A-Za-z]:)?[\\/]?(?:[^\\/\s]+[\\/])+([^\\/\s]+)/g, '$1');
-  const tailPath = (p) => { const parts = String(p || '').split(/[\\/]/).filter(Boolean); return parts.length > 2 ? '…\\' + parts.slice(-2).join('\\') : String(p || ''); };
+  // the folder shows only its own name; the full path is on hover
+  const folderName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 
   function progressHTML(s) {
     const p = s.progress;
@@ -178,8 +191,13 @@
     const parts = [];
     if (model) parts.push(`<span title="모델">🧠 ${esc(model)}</span>`);
     if (s.branch) parts.push(`<span title="브랜치">🌿 <code>${esc(s.branch)}</code></span>`);
-    if (t) parts.push(`<span title="입력 ${n(t.input)} · 출력 ${n(t.output)} · 캐시 읽기 ${n(t.cached)}">🪙 ${compactTokens(t.input + t.output)} 토큰</span>`);
-    if (folder) parts.push(`<span title="${esc(folder)}">📁 ${esc(tailPath(folder))}</span>`);
+    if (t) {
+      // "new" tokens leave out cache reads: re-reading the same conversation every step would swamp the number
+      const fresh = Math.max(0, t.input - (t.cached || 0)) + t.output;
+      const tip = `새로 쓴 토큰 ${n(fresh)} (입력 ${n(t.input - (t.cached || 0))} · 출력 ${n(t.output)})\n캐시 읽기 ${n(t.cached || 0)}`;
+      parts.push(`<span title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰</span>`);
+    }
+    if (folder) parts.push(`<span title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
     return parts.length ? `<div class="foot">${parts.join('')}</div>` : '';
   }
 
@@ -211,20 +229,22 @@
     const waiting = s.state === 'waiting', w = s.state === 'working', now = Date.now();
     $('dot').className = 'dot ' + (waiting ? 'wait' : w ? 'on' : '');
     $('title').textContent = s.title;
-    // status chip: 💗 waiting for me, 🤔 thinking, ✍️ writing the answer, 작업 중, 💤 resting
-    const ck = s.current && s.current.kind;
-    const status = waiting ? `💗 기다림 ${ago(now - s.since)}` : !w ? `💤 ${ago(now - s.since)} 전 끝남`
-      : `${ck === '생각' ? '🤔 생각 중' : ck === '답변' ? '✍️ 답변 쓰는 중' : '작업 중'} ${ago(now - s.since)}`;
+    // status chip: the state word in capitals like the row labels (💗 WAITING 3 min, 🤔 THINKING 12 min, 💤 ENDED 41 min ago)
+    const ck = s.current && s.current.kind, t = agoEn(now - s.since);
+    const status = waiting ? `💗 WAITING ${t}` : !w ? `💤 ENDED ${t} ago`
+      : `${ck === '생각' ? '🤔 THINKING' : ck === '답변' ? '✍️ WRITING' : 'WORKING'} ${t}`;
     $('meta').innerHTML = `<span class="chip ${waiting ? 'wait' : w ? 'run' : ''}">${esc(status)}</span>${esc(s.toolName || '')}`;
 
     // NOW row: the one thing to read first. Earlier steps sit under it, small and grey.
     const norm = (x) => (typeof x === 'string' ? { kind: '도구', text: x } : x);
     const say = (t) => (t.kind === '웹' ? t.text : shortPath(t.text));
     const hist = (s.steps || []).map(norm);
-    const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: '생각하는 중' });
+    const cur = s.current ? norm(s.current) : (hist[hist.length - 1] || { kind: '생각', text: 'Thinking' });
     const last = hist[hist.length - 1];
     const done = last && last.text === cur.text && last.kind === cur.kind ? hist.slice(0, -1) : hist;
     const step = (t) => `<span class="em">${KIND_EMOJI[t.kind] || '🔧'}</span>`;
+    // "THINKING - Reviewing results": the kind label leads, the step sentence follows
+    const kindTag = (t) => (kindEn(t.kind) ? `<span class="k">${esc(kindEn(t.kind))}</span><span class="dash">-</span>` : '');
     let nowRow;
     if (waiting) {
       const reason = WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요';
@@ -232,7 +252,7 @@
     } else if (w) {
       const histHTML = done.length ? `<ul class="hist">${done.slice(-2).reverse().map((t) =>
         `<li><span>${KIND_EMOJI[t.kind] || '🔧'}</span><span>${esc(say(t))}</span></li>`).join('')}</ul>` : '';
-      nowRow = `<span class="lbl run">NOW</span><div><div class="now">${step(cur)}${esc(say(cur))}<span class="k">${esc(cur.kind)}</span></div>${histHTML}</div>`;
+      nowRow = `<span class="lbl run">NOW</span><div><div class="now">${step(cur)}${kindTag(cur)}${esc(say(cur))}</div>${histHTML}</div>`;
     } else {
       nowRow = `<span class="lbl">LAST</span><div class="now rest"><span class="em">💤</span>${esc(s.note || '기록 없음')}</div>`;
     }

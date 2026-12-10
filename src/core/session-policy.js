@@ -1,8 +1,8 @@
-const REST_AFTER_MS = 30 * 60 * 1000;
+const REST_AFTER_MS = 20 * 60 * 1000;
 const RECENT_HISTORY_MS = 3 * 60 * 60 * 1000;
 
 function isRecentSession(session, now) {
-  return session.state !== 'idle' || now - (session.lastActivity ?? session.since) < RECENT_HISTORY_MS;
+  return now - (session.lastActivity ?? session.since) < RECENT_HISTORY_MS;
 }
 
 function partitionSessions(sessions, now, isOpen) {
@@ -15,4 +15,4 @@ function partitionSessions(sessions, now, isOpen) {
   return { visible, resting };
 }
 
-module.exports = { isRecentSession, partitionSessions, RECENT_HISTORY_MS };
+module.exports = { isRecentSession, partitionSessions, REST_AFTER_MS, RECENT_HISTORY_MS };

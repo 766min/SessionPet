@@ -50,35 +50,35 @@ function describeTool(name, input = {}) {
   switch (name) {
     case 'Edit': case 'MultiEdit': case 'Write': case 'NotebookEdit': {
       const f = input.file_path || input.notebook_path;
-      return { kind: isMemFile(f) ? '메모리' : '수정', text: `${file(f)} 수정` };
+      return { kind: isMemFile(f) ? '메모리' : '수정', text: `Editing ${file(f)}` };
     }
-    case 'Read': return { kind: isMemFile(input.file_path) ? '메모리' : '읽기', text: `${file(input.file_path)} 읽기` };
+    case 'Read': return { kind: isMemFile(input.file_path) ? '메모리' : '읽기', text: `Reading ${file(input.file_path)}` };
     case 'Bash': case 'PowerShell': {
       const cmd = String(input.command || '');
       const client = /^\s*(ssh|scp|curl(?:\.exe)?|wget(?:\.exe)?|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|gh\s+api|kubectl)\b/i.exec(cmd);
       if (client) {
         const url = cmd.match(/https?:\/\/[^\s"'<>|;]+/i)?.[0];
         const host = URL.parse(url || '')?.host;
-        return { kind: '서버', text: host ? `${short(host, 44)} 접속` : `${client[1]} 실행` };
+        return { kind: '서버', text: host ? `Opening ${short(host, 44)}` : `Running ${client[1]}` };
       }
       return { kind: '명령', text: input.description ? short(input.description, 44) : short(cmd, 44) };
     }
-    case 'Grep': case 'Glob': return { kind: '검색', text: `코드에서 찾기: ${short(input.pattern, 30)}` };
+    case 'Grep': case 'Glob': return { kind: '검색', text: `Searching code: ${short(input.pattern, 30)}` };
     case 'WebFetch': {
       let host = ''; try { host = new URL(input.url).host; } catch {}
-      return { kind: '웹', text: host ? `${host} 접속` : '웹 페이지 읽기' };
+      return { kind: '웹', text: host ? `Opening ${host}` : 'Reading a web page' };
     }
-    case 'WebSearch': return { kind: '웹', text: `웹 검색: ${short(input.query, 30)}` };
-    case 'Agent': case 'Task': return { kind: '도우미', text: short(input.description || '하위 작업 맡김', 40) };
-    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': case 'TaskList': return { kind: '할 일', text: '할 일 목록 정리' };
-    case 'Skill': return { kind: '스킬', text: `${short(input.skill || input.name, 30)} 스킬 사용` };
+    case 'WebSearch': return { kind: '웹', text: `Searching the web: ${short(input.query, 30)}` };
+    case 'Agent': case 'Task': return { kind: '도우미', text: short(input.description || 'Delegating a subtask', 40) };
+    case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': case 'TaskList': return { kind: '할 일', text: 'Updating the to-do list' };
+    case 'Skill': return { kind: '스킬', text: `Using ${short(input.skill || input.name, 30)} skill` };
     default: {
       const m = name.match(/^mcp__(.+?)__(.+)$/);
       if (m) {
         const tool = m[2].replace(/_/g, ' ');
         return { kind: MEMORY_RE.test(m[2]) ? '메모리' : 'MCP', text: `${m[1].replace(/_/g, ' ')} · ${tool}` };
       }
-      return { kind: MEMORY_RE.test(name) ? '메모리' : '도구', text: `${name} 사용` };
+      return { kind: MEMORY_RE.test(name) ? '메모리' : '도구', text: `Using ${name}` };
     }
   }
 }
@@ -87,7 +87,7 @@ function describeTool(name, input = {}) {
 function setPrompt(st, text) {
   const p = short(text, 320);
   if (!p || p === st.prompt) return;
-  st.prompt = p; st.steps = []; st.note = null; st.cur = { kind: '생각', text: '요청 읽고 생각하는 중' };
+  st.prompt = p; st.steps = []; st.note = null; st.cur = { kind: '생각', text: 'Reading the request' };
   st.pendingTools.clear();
 }
 function addStep(st, step) {
@@ -145,12 +145,12 @@ function apply(st, o) {
       }
     } else if (o.type === 'assistant' && c.type === 'text' && c.text?.trim()) {
       st.note = short(c.text, 240); // Claude's own words about what it is doing
-      st.cur = { kind: '답변', text: '답변 쓰는 중' };
+      st.cur = { kind: '답변', text: 'Writing a reply' };
     } else if (o.type === 'assistant' && (c.type === 'thinking' || c.type === 'redacted_thinking')) {
-      st.cur = { kind: '생각', text: '생각하는 중' };
+      st.cur = { kind: '생각', text: 'Thinking' };
     } else if (o.type === 'user' && c.type === 'tool_result') {
       st.pendingTools.delete(c.tool_use_id);
-      st.cur = { kind: '생각', text: '결과 보고 생각하는 중' };
+      st.cur = { kind: '생각', text: 'Reviewing results' };
       if (!st.pendingCreates.has(c.tool_use_id)) continue;
       const text = typeof c.content === 'string' ? c.content : JSON.stringify(c.content);
       const id = (text.match(/#?(\d+)/) || [])[1] || String(st.tasks.size + 1);
@@ -256,8 +256,8 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
     const stampMs = (typeof stamp === 'string' ? Number(stamp) || Date.parse(stamp) : stamp) || 0;
     // Claude Desktop restarts the CLI process for old chats (on app start or when the chat is opened),
     // which resets statusUpdatedAt to "now". An idle session's age is its last real message, not that restart.
-    const since = (!working && st.lastActivity ? st.lastActivity : stampMs) || st.lastActivity || Date.now();
-    const current = working ? ([...(st.pendingTools?.values() || [])].at(-1) || st.cur || { kind: '생각', text: '생각하는 중' }) : null;
+    const since = ((!working && !waiting && st.lastActivity) || stampMs) || st.lastActivity || Date.now();
+    const current = working ? ([...(st.pendingTools?.values() || [])].at(-1) || st.cur || { kind: '생각', text: 'Thinking' }) : null;
     out.push({
       id: s.sessionId,
       tool: s.entrypoint === 'openbot' ? 'openbot' : 'claude-code',
@@ -266,7 +266,7 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       cwd: s.cwd,
       state: working ? 'working' : waiting ? 'waiting' : 'idle',
       waitingFor: waiting ? (s.waitingFor || null) : null,
-      since: waiting ? stampMs || since : since,
+      since,
       branch: st.branch || branchOf(s.cwd),
       model: st.model || null,
       lastActivity: Math.max(since, st.lastActivity || 0),

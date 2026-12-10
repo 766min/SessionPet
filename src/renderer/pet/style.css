@@ -6,6 +6,7 @@
   --text: #2f2020;
   --text-2: #5e4a44;
   --text-3: #8a746b;
+  --text-head: #56443e; /* title and NOW: a step darker than TASK, softer than body text */
   --sep: rgba(74, 48, 48, 0.12);
   --run: #d9693a;
   --done: #4fae78;
@@ -63,7 +64,7 @@ body {
 .dot.on { background: var(--run); box-shadow: 0 0 0 3px rgba(217, 105, 58, .2); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
 .dot.wait { background: #e64b6e; box-shadow: 0 0 0 3px rgba(230, 75, 110, .2); animation: pulse 1s ease-in-out infinite; }
-.title { flex: 1; min-width: 0; font-size: 14px; font-weight: 800; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; color: var(--text-head); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .close {
   flex: none; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
   font: 400 18px/26px sans-serif; color: var(--text-2); cursor: pointer;
@@ -94,9 +95,10 @@ body {
 .rows .sep { grid-column: 1 / -1; border-top: 1px solid var(--sep); }
 
 /* the one line to read first */
-.now { font-size: 13.5px; font-weight: 800; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.now { font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--text-head); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .now .em { font-weight: 400; margin-right: 5px; }
-.now .k { font-size: 11px; font-weight: 400; color: var(--text-3); margin-left: 5px; }
+.now .k { font: 700 9.5px/1 "Segoe UI", sans-serif; letter-spacing: .09em; color: var(--text-3); }
+.now .dash { font-weight: 400; color: var(--text-3); margin: 0 5px; }
 .lbl.run { color: var(--run); }
 .lbl.wait { color: #c23a5c; }
 .now.wait { color: #c23a5c; }
