@@ -1,9 +1,78 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
+const { dirname } = require('node:path');
 const { test } = require('node:test');
+const { runInNewContext } = require('node:vm');
 const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
+
+function loadPetRefresh(animal, savedPositions) {
+  const filename = require.resolve('../src/main/main.js');
+  const requireMain = createRequire(filename);
+  const display = { workArea: { x: 0, y: 0, width: 1280, height: 800 } };
+  const electron = {
+    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.' },
+    screen: { getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
+    BrowserWindow: class {
+      webContents = { on() {}, send() {} };
+      setAlwaysOnTop() {}
+      setVisibleOnAllWorkspaces() {}
+      loadFile() {}
+      isDestroyed() { return false; }
+      destroy() {}
+    },
+  };
+  return runInNewContext(readFileSync(filename, 'utf8') + `
+    settings.animals.openbot = animal;
+    positions = savedPositions;
+    ({ refreshPets, pets });
+  `, {
+    animal, savedPositions, __dirname: dirname(filename), process: { argv: [] },
+    require: (id) => {
+      if (id === 'electron') return electron;
+      if (id === 'fs') return { writeFileSync() {}, renameSync() {} };
+      return requireMain(id);
+    },
+  }, { filename });
+}
+
+for (const [animal, first, second, third] of [
+  ['chick', 'yellow', 'shell', 'fluffy'],
+  ['rabbit', 'white', 'cream', 'strawberry'],
+]) {
+  test(`${animal}: a hidden or expired pet frees its skin without changing visible pets`, () => {
+    const now = Date.now();
+    const session = (id, state = 'working', minutesAgo = 0) =>
+      ({ id, tool: 'openbot', state, since: now - minutesAgo * 60_000 });
+    const saved = { x: 500, y: 650, animal, palette: first };
+    const { refreshPets, pets } = loadPetRefresh(animal, {
+      sleeping: saved, expired: saved,
+    });
+    const sleeping = session('sleeping', 'idle', 30);
+    const expired = session('expired', 'working', 181);
+    const a = session('a');
+    const b = session('b');
+    refreshPets(() => [sleeping, expired, a, b]);
+    assert.equal(pets.has(sleeping.id), false);
+    assert.equal(pets.has(expired.id), false);
+    assert.equal(pets.get(a.id).palette, first, 'first visible pet');
+    assert.equal(pets.get(b.id).palette, second);
+
+    const visible = pets.get(b.id);
+    const c = session('c');
+    refreshPets(() => [sleeping, expired, session('a', 'working', 181), b, c]);
+    assert.equal(pets.get(b.id), visible);
+    assert.equal(visible.palette, second, 'visible pet keeps its skin when the first frees up');
+    assert.equal(pets.get(c.id).palette, first, 'next visible pet takes the freed skin');
+
+    refreshPets(() => [b, c, session('sleeping')]);
+    assert.equal(pets.get(sleeping.id).palette, third, 'returning pet takes a free skin');
+    assert.equal(pets.get(b.id).palette, second);
+  });
+}
 
 test('connects home and pet before the first refresh and coalesces early launches', async () => {
   const app = new EventEmitter();

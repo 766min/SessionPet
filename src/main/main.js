@@ -43,8 +43,6 @@ const PROVIDERS = [
 ].map((p) => ({ ...p, name: Skins.tool(p.id).name }));
 const providerIds = PROVIDERS.map((p) => p.id);
 
-const palettesBySession = new Map();
-const lastPaletteByAnimal = new Map();
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
@@ -109,15 +107,6 @@ function savePetPlacement(pet) {
   positions = Object.fromEntries(Object.entries(positions).filter(([id]) => id !== BASKET_ID).slice(-40));
   if (basket) positions[BASKET_ID] = basket;
   save(posFile(), positions);
-}
-
-function sessionPalette(id, animal) {
-  const assigned = palettesBySession.get(id);
-  if (assigned?.animal === animal) return;
-  const others = [...palettesBySession].filter(([other]) => other !== id).map(([, skin]) => skin);
-  const palette = pickSkin(Skins.paletteNames(animal), animal, positions[id], others, lastPaletteByAnimal.get(animal));
-  palettesBySession.set(id, { animal, palette });
-  lastPaletteByAnimal.set(animal, palette);
 }
 
 function createPet(s) {
@@ -190,25 +179,31 @@ function refreshPets(readSessions) {
   const now = Date.now();
   try { list = readSessions(); } catch { list = []; }
   lastAll = list.filter((s) => isRecentSession(s, now));
-  const currentIds = new Set(lastAll.map((s) => s.id));
-  for (const id of palettesBySession.keys()) {
-    if (!currentIds.has(id)) palettesBySession.delete(id);
-  }
-  list = lastAll.filter((s) => enabled(s.tool));
+  list = lastAll.filter((s) => enabled(s.tool))
+    .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
   const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
-  const hasSavedSkin = (s) => Boolean(positions[s.id]?.palette && positions[s.id].animal === animalOf(s.tool));
-  const allocationOrder = [...list].sort((a, b) => Number(hasSavedSkin(b)) - Number(hasSavedSkin(a)) || byAge(a, b));
-  for (const s of allocationOrder) {
-    sessionPalette(s.id, animalOf(s.tool));
-  }
-  list = list.map((s) => ({ ...s, ...palettesBySession.get(s.id), toolName: toolName(s.tool) }));
   const { visible, resting } = partitionSessions(list, now, (id) => pets.get(id)?.open || drag?.p.id === id);
+  // Reserve the skins of pets staying on screen before assigning any new ones.
+  const worn = [];
+  for (const s of visible) {
+    const old = pets.get(s.id);
+    if (old?.animal !== s.animal) continue;
+    s.palette = old.palette;
+    worn.push(s);
+  }
+  for (const s of visible.filter((s) => !s.palette).sort(byAge)) {
+    s.palette = pickSkin(Skins.paletteNames(s.animal), s.animal, worn);
+    worn.push(s);
+  }
   if (resting.length) {
     visible.push({
       id: BASKET_ID,
       title: '쉬는 세션',
-      // each resting session keeps the skin it wore on the desktop
-      resting,
+      // Keep the last look for the basket preview without reserving its skin.
+      resting: resting.map((s) => {
+        const previous = pets.get(s.id) ?? positions[s.id];
+        return { ...s, palette: previous?.animal === s.animal ? previous.palette : undefined };
+      }),
     });
   }
   const alive = new Set(visible.map((s) => s.id));
