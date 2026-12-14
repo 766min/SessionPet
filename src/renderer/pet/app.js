@@ -179,7 +179,7 @@
   const HIST_ROWS = 2;
   const histHTML = (items, tipFirst = false) => {
     const rows = items.slice(0, HIST_ROWS).map(([icon, text]) => `<li title="${esc(text)}"><span>${icon}</span><span>${esc(text)}</span></li>`);
-    while (rows.length < HIST_ROWS) rows.push(`<li class="none"><span></span><span>${NONE}</span></li>`);
+    while (rows.length < HIST_ROWS) rows.push('<li></li>') // blank padding keeps the height; a dash is only for a wholly empty cell
     return `<ul class="hist">${rows.join('')}</ul>`;
   };
 
@@ -198,15 +198,15 @@
     const t = s.tokens, model = s.model || t?.model, folder = s.cwd || s.project;
     const n = (value) => formatTokens.format(value);
     const parts = [];
-    if (model) parts.push(`<span title="모델">🧠 ${esc(model)}</span>`);
-    if (s.branch) parts.push(`<span title="브랜치">🌿 <code>${esc(s.branch)}</code></span>`);
+    if (model) parts.push(`<span class="mdl" title="모델">🧠 ${esc(model)}</span>`);
+    if (s.branch) parts.push(`<span class="br" title="브랜치">🌿 <code>${esc(s.branch)}</code></span>`);
     if (t) {
       // "new" tokens leave out cache reads: re-reading the same conversation every step would swamp the number
       const fresh = Math.max(0, t.input - (t.cached || 0)) + t.output;
       const tip = `새로 쓴 토큰 ${n(fresh)} (입력 ${n(t.input - (t.cached || 0))} · 출력 ${n(t.output)})\n캐시 읽기 ${n(t.cached || 0)}`;
       parts.push(`<span class="tok" title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰</span>`);
     }
-    if (folder) parts.push(`<span title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
+    if (folder) parts.push(`<span class="dir" title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
     return `<div class="foot">${parts.join('') || `<span class="none">${NONE}</span>`}</div>`;
   }
 

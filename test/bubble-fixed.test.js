@@ -14,7 +14,7 @@ test('empty cells fall back to a dash instead of disappearing', () => {
   assert.doesNotMatch(js, /if \(!p \|\| !p\.total\) return '';/, 'TODO row must stay when there is no list');
   assert.match(js, /esc\(s\.prompt \|\| NONE\)/);
   assert.match(js, /parts\.join\(''\) \|\| /, 'bottom line is always drawn');
-  assert.match(js, /while \(rows\.length < HIST_ROWS\)/, 'earlier steps are padded to a fixed count');
+  assert.match(js, /while \(rows\.length < HIST_ROWS\) rows\.push\('<li><\/li>'\)/, 'earlier steps are padded with blank lines, not dashes');
 });
 
 test('every cell has a fixed height and long text is cut', () => {
@@ -23,4 +23,9 @@ test('every cell has a fixed height and long text is cut', () => {
   }
   assert.match(css, /\.body\.list \{ height: \d+px; \}/, 'basket list keeps a fixed height');
   assert.match(css, /\.foot \{[^}]*flex-wrap: nowrap/);
+});
+
+test('the bottom line shrinks the branch first and keeps model and folder readable', () => {
+  assert.match(css, /\.foot \.br \{[^}]*flex-shrink: \d{2,}/);
+  assert.match(css, /\.foot \.mdl, \.foot \.dir \{[^}]*min-width: \d+ch/);
 });

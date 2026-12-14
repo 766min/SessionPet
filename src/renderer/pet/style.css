@@ -127,5 +127,8 @@ body {
 .foot { margin-top: 12px; padding: 8px 15px 11px; border-top: 1px solid var(--sep); display: flex; flex-wrap: nowrap; gap: 10px; height: 38px; align-items: center; font-size: 10.5px; color: var(--text-3); }
 .foot span { white-space: nowrap; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .foot .tok { flex: none; }
+/* shrink order on one line: branch first, then model and folder, which keep a readable minimum */
+.foot .br { flex-shrink: 100; min-width: 7ch; }
+.foot .mdl, .foot .dir { min-width: 10ch; }
 .foot code { font: 10.5px Consolas, monospace; }
 
