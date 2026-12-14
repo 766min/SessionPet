@@ -238,7 +238,7 @@ function resetPositions() {
   list.forEach((p) => {
     p.pos = freeSpot();
     layout(p);
-    positions[p.id] = { ...p.pos, palette: p.palette };
+    positions[p.id] = { ...p.pos, animal: p.animal, palette: p.palette };
   });
   save(posFile(), positions);
 }
