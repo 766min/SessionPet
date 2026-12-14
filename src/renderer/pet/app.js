@@ -25,7 +25,8 @@
     bubble.classList.toggle('down', l.dir === 'down');
     if (l.dir === 'up') { bubble.style.top = ''; bubble.style.bottom = (l.H - l.catTop + gap - 4) + 'px'; }
     else { bubble.style.bottom = ''; bubble.style.top = (l.catTop + l.CAT_H + gap) + 'px'; }
-    bubble.style.maxHeight = (l.dir === 'up' ? l.catTop - gap - 4 : l.H - l.catTop - l.CAT_H - gap - 8) + 'px';
+    // opening down, the window can hang below the screen: limit by the visible height (visH) when the main process sends it
+    bubble.style.maxHeight = (l.dir === 'up' ? l.catTop - gap - 4 : (l.visH ?? l.H) - l.catTop - l.CAT_H - gap - 8) + 'px';
     tail.style.left = Math.min(Math.max(catMid - left - 8, 12), bw - 26) + 'px';
     render();
   });
@@ -174,9 +175,18 @@
   // the folder shows only its own name; the full path is on hover
   const folderName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 
+  // every cell is always drawn: empty content shows a dash so the bubble keeps one size
+  const NONE = '—';
+  const HIST_ROWS = 2;
+  const histHTML = (items, tipFirst = false) => {
+    const rows = items.slice(0, HIST_ROWS).map(([icon, text]) => `<li title="${esc(text)}"><span>${icon}</span><span>${esc(text)}</span></li>`);
+    while (rows.length < HIST_ROWS) rows.push('<li></li>') // blank padding keeps the height; a dash is only for a wholly empty cell
+    return `<ul class="hist">${rows.join('')}</ul>`;
+  };
+
   function progressHTML(s) {
     const p = s.progress;
-    if (!p || !p.total) return '';
+    if (!p || !p.total) return `<span class="lbl">TODO</span><div class="pg none">${NONE}</div>`;
     const pct = Math.round((p.done / p.total) * 100);
     return `<span class="lbl">TODO</span><div class="pg" title="할 일 ${p.total}개 중 ${p.done}개 끝"><span class="bar"><i data-pct="${pct}"></i></span><span class="frac">${p.done}<small>/${p.total}</small></span></div>`;
   }
@@ -189,22 +199,23 @@
     const t = s.tokens, model = s.model || t?.model, folder = s.cwd || s.project;
     const n = (value) => formatTokens.format(value);
     const parts = [];
-    if (model) parts.push(`<span title="모델">🧠 ${esc(model)}</span>`);
-    if (s.branch) parts.push(`<span title="브랜치">🌿 <code>${esc(s.branch)}</code></span>`);
+    if (model) parts.push(`<span class="mdl" title="모델">🧠 ${esc(model)}</span>`);
+    if (s.branch) parts.push(`<span class="br" title="브랜치">🌿 <code>${esc(s.branch)}</code></span>`);
     if (t) {
       // "new" tokens leave out cache reads: re-reading the same conversation every step would swamp the number
       const fresh = Math.max(0, t.input - (t.cached || 0)) + t.output;
       const tip = `새로 쓴 토큰 ${n(fresh)} (입력 ${n(t.input - (t.cached || 0))} · 출력 ${n(t.output)})\n캐시 읽기 ${n(t.cached || 0)}`;
-      parts.push(`<span title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰</span>`);
+      parts.push(`<span class="tok" title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰</span>`);
     }
-    if (folder) parts.push(`<span title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
-    return parts.length ? `<div class="foot">${parts.join('')}</div>` : '';
+    if (folder) parts.push(`<span class="dir" title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
+    return `<div class="foot">${parts.join('') || `<span class="none">${NONE}</span>`}</div>`;
   }
 
   function render() {
     if (!s) return;
     if (!isBasket) return renderSession(s);
     const detail = s.resting.find((item) => item.id === selected);
+    $('body').classList.toggle('list', !detail); // the list keeps the height of the detail view and scrolls inside
     if (detail) return renderSession(detail, '<button type="button" class="resting-item" data-basket-back>← 쉬는 세션 목록</button>');
     selected = null;
     $('dot').className = 'dot';
@@ -246,19 +257,21 @@
     // "THINKING - Reviewing results": the kind label leads, the step sentence follows
     const kindTag = (t) => (kindEn(t.kind) ? `<span class="k">${esc(kindEn(t.kind))}</span><span class="dash">-</span>` : '');
     let nowRow;
+    const nowCell = (cls, inner, tip) => `<div class="now ${cls}" title="${esc(tip)}">${inner}</div>`;
     if (waiting) {
       const reason = WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요';
-      nowRow = `<span class="lbl wait">WAIT</span><div><div class="now wait"><span class="em">💗</span>${esc(s.note || reason)}</div>${s.note ? `<ul class="hist"><li><span></span><span>${esc(reason)}</span></li></ul>` : ''}</div>`;
+      const text = s.note || reason;
+      nowRow = `<span class="lbl wait">WAIT</span><div>${nowCell('wait', `<span class="em">💗</span>${esc(text)}`, text)}${histHTML(s.note ? [['', reason]] : [])}</div>`;
     } else if (w) {
-      const histHTML = done.length ? `<ul class="hist">${done.slice(-2).reverse().map((t) =>
-        `<li><span>${KIND_EMOJI[t.kind] || '🔧'}</span><span>${esc(say(t))}</span></li>`).join('')}</ul>` : '';
-      nowRow = `<span class="lbl run">NOW</span><div><div class="now">${step(cur)}${kindTag(cur)}${esc(say(cur))}</div>${histHTML}</div>`;
+      const earlier = done.slice(-HIST_ROWS).reverse().map((t) => [KIND_EMOJI[t.kind] || '🔧', say(t)]);
+      nowRow = `<span class="lbl run">NOW</span><div>${nowCell('', `${step(cur)}${kindTag(cur)}${esc(say(cur))}`, `${kindEn(cur.kind)} ${say(cur)}`.trim())}${histHTML(earlier)}</div>`;
     } else {
-      nowRow = `<span class="lbl">LAST</span><div class="now rest"><span class="em">💤</span>${esc(s.note || '기록 없음')}</div>`;
+      const text = s.note || '기록 없음';
+      nowRow = `<span class="lbl">LAST</span><div>${nowCell('rest', `<span class="em">💤</span>${esc(text)}`, text)}${histHTML([])}</div>`;
     }
     const html =
       `<div class="rows">${nowRow}${progressHTML(s)}<span class="sep"></span>` +
-      `<span class="lbl">TASK</span><p class="task">${esc(s.prompt || '알 수 없음')}</p></div>` + footHTML(s);
+      `<span class="lbl">TASK</span><p class="task" title="${esc(s.prompt || '')}">${esc(s.prompt || NONE)}</p></div>` + footHTML(s);
     if (isBasket) updateBody(back + html);
     else $('body').innerHTML = html;
     $('body').querySelectorAll('.bar i').forEach((i) => { i.style.width = i.dataset.pct + '%'; });

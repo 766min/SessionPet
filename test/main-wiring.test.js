@@ -9,15 +9,15 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800) {
   const filename = require.resolve('../src/main/main.js');
   const requireMain = createRequire(filename);
-  const display = { workArea: { x: 0, y: 0, width: 1280, height: 800 } };
+  const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
   const electron = {
     app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.' },
     screen: { getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
     BrowserWindow: class {
-      webContents = { on() {}, send() {} };
+      webContents = Object.assign(new EventEmitter(), { send() {} });
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
       setBounds() {}
@@ -179,4 +179,49 @@ test('pet drag uses the original pet and saves its final position', () => {
   handlers.get('drag-end')({ pet }, true);
   assert.deepEqual(saved, [{ x: 25, y: 15 }]);
   assert.equal(drag, null);
+});
+
+function layOutPet(workAreaHeight, y) {
+  const session = { id: 'pet', tool: 'openbot', state: 'working', since: Date.now() };
+  const { refreshPets, pets } = loadPetRefresh('chick', { pet: { x: 500, y } }, workAreaHeight);
+  refreshPets(() => [session]);
+  const pet = pets.get(session.id);
+  const layouts = [];
+  const bounds = [];
+  pet.win.setBounds = (next) => bounds.push(next);
+  pet.win.showInactive = () => {};
+  pet.win.webContents.send = (channel, message) => {
+    if (channel === 'layout') layouts.push(message);
+  };
+
+  pet.win.webContents.emit('did-finish-load');
+  pet.open = true;
+  pet.win.webContents.emit('did-finish-load');
+  return { closedBounds: bounds[0], openBounds: bounds[1], layout: layouts[1] };
+}
+
+test('layout reports the visible window height when an open bubble extends below the work area', () => {
+  const down = layOutPet(580, 250);
+  assert.equal(down.openBounds.y, 250);
+  assert.equal(down.openBounds.height, 460);
+  assert.equal(down.layout.dir, 'down');
+  assert.equal(down.layout.H, 460);
+  assert.equal(down.layout.visH, 330);
+
+  const up = layOutPet(720, 500);
+  assert.equal(up.layout.dir, 'up');
+  assert.equal(up.layout.visH, 460);
+});
+
+test('layout opens upward when there is more room above and keeps the pet in place', () => {
+  for (const [workAreaHeight, y] of [[480, 380], [720, 390]]) {
+    const { closedBounds, openBounds, layout } = layOutPet(workAreaHeight, y);
+    assert.equal(layout.dir, 'up');
+    assert.equal(openBounds.y, 0);
+    assert.equal(openBounds.width, 340);
+    assert.equal(openBounds.height, 460);
+    assert.equal(layout.catTop, y);
+    assert.equal(openBounds.x + layout.catLeft, closedBounds.x);
+    assert.equal(openBounds.y + layout.catTop, closedBounds.y);
+  }
 });
