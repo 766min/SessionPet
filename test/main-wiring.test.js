@@ -160,14 +160,13 @@ test('pet drag uses the original pet and saves its final position', () => {
   assert.equal(drag, null);
 });
 
-test('layout reports the visible window height when an open bubble extends below the work area', () => {
+function layOutPet(workAreaHeight, y) {
   const session = { id: 'pet', tool: 'openbot', state: 'working', since: Date.now() };
-  const { refreshPets, pets } = loadPetRefresh('chick', { pet: { x: 500, y: 390 } }, 720);
+  const { refreshPets, pets } = loadPetRefresh('chick', { pet: { x: 500, y } }, workAreaHeight);
   refreshPets(() => [session]);
   const pet = pets.get(session.id);
   const layouts = [];
   const bounds = [];
-  pet.open = true;
   pet.win.setBounds = (next) => bounds.push(next);
   pet.win.showInactive = () => {};
   pet.win.webContents.send = (channel, message) => {
@@ -175,14 +174,33 @@ test('layout reports the visible window height when an open bubble extends below
   };
 
   pet.win.webContents.emit('did-finish-load');
-  assert.equal(bounds[0].y, 390);
-  assert.equal(bounds[0].height, 460);
-  assert.equal(layouts[0].dir, 'down');
-  assert.equal(layouts[0].H, 460);
-  assert.equal(layouts[0].visH, 330);
-
-  pet.pos.y = 500;
+  pet.open = true;
   pet.win.webContents.emit('did-finish-load');
-  assert.equal(layouts[1].dir, 'up');
-  assert.equal(layouts[1].visH, 460);
+  return { closedBounds: bounds[0], openBounds: bounds[1], layout: layouts[1] };
+}
+
+test('layout reports the visible window height when an open bubble extends below the work area', () => {
+  const down = layOutPet(580, 250);
+  assert.equal(down.openBounds.y, 250);
+  assert.equal(down.openBounds.height, 460);
+  assert.equal(down.layout.dir, 'down');
+  assert.equal(down.layout.H, 460);
+  assert.equal(down.layout.visH, 330);
+
+  const up = layOutPet(720, 500);
+  assert.equal(up.layout.dir, 'up');
+  assert.equal(up.layout.visH, 460);
+});
+
+test('layout opens upward when there is more room above and keeps the pet in place', () => {
+  for (const [workAreaHeight, y] of [[480, 380], [720, 390]]) {
+    const { closedBounds, openBounds, layout } = layOutPet(workAreaHeight, y);
+    assert.equal(layout.dir, 'up');
+    assert.equal(openBounds.y, 0);
+    assert.equal(openBounds.width, 340);
+    assert.equal(openBounds.height, 460);
+    assert.equal(layout.catTop, y);
+    assert.equal(openBounds.x + layout.catLeft, closedBounds.x);
+    assert.equal(openBounds.y + layout.catTop, closedBounds.y);
+  }
 });
