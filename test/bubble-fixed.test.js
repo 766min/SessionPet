@@ -29,3 +29,7 @@ test('the bottom line shrinks the branch first and keeps model and folder readab
   assert.match(css, /\.foot \.br \{[^}]*flex-shrink: \d{2,}/);
   assert.match(css, /\.foot \.mdl, \.foot \.dir \{[^}]*min-width: \d+ch/);
 });
+
+test('opening down, the height limit uses the visible screen height when the main process sends it', () => {
+  assert.match(js, /\(l\.visH \?\? l\.H\) - l\.catTop - l\.CAT_H/);
+});

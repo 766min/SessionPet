@@ -25,7 +25,8 @@
     bubble.classList.toggle('down', l.dir === 'down');
     if (l.dir === 'up') { bubble.style.top = ''; bubble.style.bottom = (l.H - l.catTop + gap - 4) + 'px'; }
     else { bubble.style.bottom = ''; bubble.style.top = (l.catTop + l.CAT_H + gap) + 'px'; }
-    bubble.style.maxHeight = (l.dir === 'up' ? l.catTop - gap - 4 : l.H - l.catTop - l.CAT_H - gap - 8) + 'px';
+    // opening down, the window can hang below the screen: limit by the visible height (visH) when the main process sends it
+    bubble.style.maxHeight = (l.dir === 'up' ? l.catTop - gap - 4 : (l.visH ?? l.H) - l.catTop - l.CAT_H - gap - 8) + 'px';
     tail.style.left = Math.min(Math.max(catMid - left - 8, 12), bw - 26) + 'px';
     render();
   });
