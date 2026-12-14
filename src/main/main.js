@@ -78,14 +78,15 @@ function layout(pet, point) {
   let b, l;
   if (!pet.open) {
     b = { x: c.x, y: c.y, width: CAT_W, height: CAT_H };
-    l = { catLeft: 0, catTop: 0, dir: 'up', W: CAT_W, H: CAT_H };
+    l = { catLeft: 0, catTop: 0, dir: 'up', W: CAT_W, H: CAT_H, visH: CAT_H };
   } else {
     const a = c.a;
     const wx = Math.min(Math.max(Math.round(c.x + CAT_W / 2 - OPEN_W / 2), a.x), a.x + a.width - OPEN_W);
     const up = c.y - (OPEN_H - CAT_H) >= a.y;
     const wy = up ? c.y - (OPEN_H - CAT_H) : c.y;
     b = { x: wx, y: wy, width: OPEN_W, height: OPEN_H };
-    l = { catLeft: c.x - wx, catTop: up ? OPEN_H - CAT_H : 0, dir: up ? 'up' : 'down', W: OPEN_W, H: OPEN_H };
+    const visH = up ? OPEN_H : Math.min(OPEN_H, a.y + a.height - wy);
+    l = { catLeft: c.x - wx, catTop: up ? OPEN_H - CAT_H : 0, dir: up ? 'up' : 'down', W: OPEN_W, H: OPEN_H, visH };
   }
   pet.win.setBounds(b);
   pet.win.webContents.send('layout', { ...l, CAT_W, CAT_H, open: pet.open });
