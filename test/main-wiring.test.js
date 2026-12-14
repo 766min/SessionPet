@@ -20,6 +20,7 @@ function loadPetRefresh(animal, savedPositions) {
       webContents = { on() {}, send() {} };
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
+      setBounds() {}
       loadFile() {}
       isDestroyed() { return false; }
       destroy() {}
@@ -28,7 +29,7 @@ function loadPetRefresh(animal, savedPositions) {
   return runInNewContext(readFileSync(filename, 'utf8') + `
     settings.animals.openbot = animal;
     positions = savedPositions;
-    ({ refreshPets, pets });
+    ({ refreshPets, resetPositions, pets });
   `, {
     animal, savedPositions, __dirname: dirname(filename), process: { argv: [] },
     require: (id) => {
@@ -73,6 +74,26 @@ for (const [animal, first, second, third] of [
     assert.equal(pets.get(b.id).palette, second);
   });
 }
+
+test('a gray hamster keeps its basket preview after a position reset and another refresh', () => {
+  const now = Date.now();
+  const first = { id: 'first', tool: 'openbot', state: 'working', since: now - 1000 };
+  const hamster = { id: 'hamster', tool: 'openbot', state: 'working', since: now };
+  const { refreshPets, resetPositions, pets } = loadPetRefresh('hamster', {});
+  refreshPets(() => [first, hamster]);
+  assert.equal(pets.get(hamster.id).palette, 'gray');
+
+  resetPositions();
+  const resting = { ...hamster, state: 'idle', since: now - 30 * 60_000 };
+  const readSessions = () => [first, resting];
+  refreshPets(readSessions);
+  assert.equal(pets.has(hamster.id), false);
+  const basket = pets.get('resting-basket');
+  assert.equal(basket.session.resting[0].palette, 'gray', 'on entering the basket');
+
+  refreshPets(readSessions);
+  assert.equal(basket.session.resting[0].palette, 'gray', 'on the next refresh');
+});
 
 test('connects home and pet before the first refresh and coalesces early launches', async () => {
   const app = new EventEmitter();

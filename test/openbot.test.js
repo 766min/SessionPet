@@ -142,6 +142,44 @@ test('agents answering the same channel share one chick', (t) => {
   assert.equal(readOpenBotSessions([], file)[0].state, 'idle');
 });
 
+test('a channel shows direct work and counts more recent delegated activity', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-openbot-'));
+  const file = path.join(dir, 'openbot.db');
+  const db = new DatabaseSync(file);
+  t.after(() => { db.close(); fs.unlinkSync(file); fs.rmdirSync(dir); });
+  const now = Date.now();
+  const startedAt = new Date(now - 3 * 60_000).toISOString();
+  const directActivity = new Date(now - 2 * 60_000).toISOString();
+  const delegatedActivity = new Date(now - 5_000).toISOString();
+  db.exec(`
+    CREATE TABLE projection_threads (thread_id, agent_id, title, active_turn_id);
+    CREATE TABLE projection_agents (agent_id, agent_json);
+    CREATE TABLE projection_turns (thread_id, turn_id, status, started_at, completed_at, provider_session_id);
+    CREATE TABLE projection_provider_sessions (id, external_session_id, model);
+    CREATE TABLE projection_agent_threads (thread_id, archived_at);
+    CREATE TABLE projection_thread_messages (thread_id, turn_id, author, ordinal, item_type, message_json);
+    CREATE TABLE projection_channels (channel_id, channel_json);
+    CREATE TABLE projection_channel_assignments (channel_id, assignment_json, task_id);
+    CREATE TABLE projection_channel_tasks (task_id, task_json);
+    INSERT INTO projection_agents VALUES ('a','{"name":"Lead"}'), ('b','{"name":"Helper"}');
+    INSERT INTO projection_threads VALUES ('t1','a','Team','direct'), ('t2','b','Team','delegated');
+    INSERT INTO projection_turns VALUES ('t1','direct','running','${startedAt}',NULL,NULL),
+      ('t2','delegated','running','${startedAt}',NULL,NULL);
+    INSERT INTO projection_channels VALUES ('ch','{"name":"Team"}');
+    INSERT INTO projection_channel_tasks VALUES ('top','{"parentTaskId":null}'), ('sub','{"parentTaskId":"top"}');
+    INSERT INTO projection_channel_assignments VALUES ('ch','{"turnId":"direct"}','top'),
+      ('ch','{"turnId":"delegated"}','sub');
+    INSERT INTO projection_thread_messages VALUES
+      ('t1','direct','user',1,NULL,'{"text":"Direct prompt","createdAt":"${directActivity}"}'),
+      ('t2','delegated','user',1,NULL,'{"text":"Delegated prompt","createdAt":"${delegatedActivity}"}');
+  `);
+  const [channel] = readOpenBotSessions([], file);
+  assert.equal(channel.id, 'openbot:channel:ch');
+  assert.equal(channel.state, 'working');
+  assert.equal(channel.prompt, 'Direct prompt');
+  assert.equal(channel.lastActivity, Date.parse(delegatedActivity));
+});
+
 test('an interrupted turn in a channel thread stays with the channel chick', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-openbot-'));
   const file = path.join(dir, 'openbot.db');

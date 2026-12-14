@@ -81,7 +81,6 @@ function mergeChannel(list, name) {
   const withTokens = list.filter((s) => s.tokens);
   return {
     ...first,
-    lastActivity: Math.max(...list.map((s) => s.lastActivity)),
     title: short(`${name || 'OpenBot'} · ${list.map((s) => s.agent).filter(Boolean).join(', ')}`, 60),
     progress: list.find((s) => s.progress)?.progress || null,
     steps: list.flatMap((s) => s.steps).slice(-8),
@@ -158,7 +157,11 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
       const direct = list.filter((s) => !s.delegated && s.state !== 'idle');
       const active = direct.length ? direct : list.filter((s) => s.state !== 'idle');
       const shown = active.length ? active : [[...list].sort((a, b) => b.since - a.since)[0]];
-      out.push({ ...mergeChannel(shown, list[0].channel.name), id: `openbot:channel:${channelId}` });
+      out.push({
+        ...mergeChannel(shown, list[0].channel.name),
+        id: `openbot:channel:${channelId}`,
+        lastActivity: Math.max(...list.map((s) => s.lastActivity)),
+      });
     }
     return out.map(({ agent, channel, delegated, ...s }) => s);
   } catch {
