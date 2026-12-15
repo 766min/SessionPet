@@ -3,6 +3,7 @@
   --apricot: #f4a27c;
   --apricot-d: #d9805c;
   --bubble-a: .88;                   /* settings: background opacity (0.40 - 1). Only the background uses it; text stays solid. */
+  --ps: 1;                           /* settings: pet size (.75 - 2). Pet drawing, status emoji and basket badge only; the bubble ignores it. */
   --ts: 1;                           /* settings: text size (small .9, normal 1, large 1.25) */
   --bg: rgba(255, 249, 240, var(--bubble-a));   /* beige bubble, no border */
   --text: #2f2020;
@@ -22,25 +23,25 @@ body {
 
 /* ---------- cat ---------- */
 .cat {
-  position: absolute; width: 56px; height: 68px; border: 0; background: none; cursor: grab;
+  position: absolute; width: calc(56px * var(--ps)); height: calc(68px * var(--ps)); border: 0; background: none; cursor: grab;
   display: grid; place-items: end center; outline: none; touch-action: none;
 }
 .cat:active { cursor: grabbing; }
-.cat canvas { width: 52px; height: 64px; image-rendering: pixelated; display: block; }
-.cat.basket canvas { width: 56px; height: 49px; }
+.cat canvas { width: calc(52px * var(--ps)); height: calc(64px * var(--ps)); image-rendering: pixelated; display: block; }
+.cat.basket canvas { width: calc(56px * var(--ps)); height: calc(49px * var(--ps)); }
 .cat:focus-visible canvas { filter: drop-shadow(0 0 2px var(--apricot)); }
 /* small emoji over the pet: what it is doing now (hidden while resting) */
 .act {
-  position: absolute; top: 0; right: 0; width: 18px; height: 18px; border-radius: 50%;
-  display: grid; place-items: center; font-size: 11px; line-height: 1; pointer-events: none;
+  position: absolute; top: 0; right: 0; width: calc(18px * var(--ps)); height: calc(18px * var(--ps)); border-radius: 50%;
+  display: grid; place-items: center; font-size: calc(11px * var(--ps)); line-height: 1; pointer-events: none;
   background: rgba(255, 255, 255, .92); box-shadow: 0 1px 3px rgba(74, 48, 48, .25);
 }
 .act[hidden] { display: none; }
 .act.wait { animation: beat 1s ease-in-out infinite; }
 @keyframes beat { 50% { transform: scale(1.18); } }
 .badge {
-  position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 3px;
-  font: 700 10px/16px "Consolas", monospace; text-align: center; color: #fff; background: var(--apricot-d);
+  position: absolute; top: calc(2px * var(--ps)); right: 0; min-width: calc(16px * var(--ps)); height: calc(16px * var(--ps)); padding: 0 calc(3px * var(--ps));
+  font: 700 calc(10px * var(--ps))/calc(16px * var(--ps)) "Consolas", monospace; text-align: center; color: #fff; background: var(--apricot-d);
   box-shadow: 0 -2px 0 0 var(--ink), 0 2px 0 0 var(--ink), -2px 0 0 0 var(--ink), 2px 0 0 0 var(--ink);
 }
 

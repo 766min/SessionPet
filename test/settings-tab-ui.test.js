@@ -43,3 +43,31 @@ test('the home screen no longer shows any plan limit line', () => {
   assert.ok(!/\.lims|\.lim\b|\.lb\b/.test(css), 'home.css has no limit styles');
   assert.ok(!/한도/.test(read('src/renderer/home/home.html')));
 });
+
+test('pet size slider: 75-200 in steps of 25, shows its value, sits in the display group', () => {
+  assert.match(html, /<input type="range" id="opt-petSize" min="75" max="200" step="25"/);
+  assert.match(html, /<output id="v-petSize" for="opt-petSize">100%<\/output>/);
+  assert.ok(html.indexOf('id="opt-petSize"') > html.indexOf('>표시<') && html.indexOf('id="opt-petSize"') < html.indexOf('>동작<'));
+});
+
+test('reset confirm lists pet size among the things that go back', () => {
+  assert.match(html, /<b>되돌려요<\/b>[^<]*동물 크기/);
+  assert.ok(!/<b>그대로 둬요<\/b>[^<]*동물 크기/.test(html));
+  assert.match(read('src/renderer/home/home.js'), /petSize: 100 \}/);
+});
+
+test('home sends petSize through the same slider path as opacity and paints its value', () => {
+  const js = read('src/renderer/home/home.js');
+  assert.match(js, /bindSlider\('petSize', \$\('opt-petSize'\)/);
+  assert.match(js, /\$\('v-petSize'\)\.textContent = `\$\{v\}%`/);
+});
+
+test('pet window scales drawing, emoji and badge with --ps and leaves the bubble alone', () => {
+  assert.match(petCss, /--ps: 1;/);
+  assert.match(petCss, /\.cat canvas \{ width: calc\(52px \* var\(--ps\)\); height: calc\(64px \* var\(--ps\)\)/);
+  assert.match(petCss, /\.act \{[^}]*calc\(18px \* var\(--ps\)\)[^}]*calc\(11px \* var\(--ps\)\)/s);
+  assert.match(petCss, /\.badge \{[^}]*calc\(16px \* var\(--ps\)\)/s);
+  const bubble = petCss.slice(petCss.indexOf('.bubble {'));
+  assert.ok(!/--ps/.test(bubble), 'nothing from the bubble on uses --ps');
+  assert.match(petJs, /v\.petSize[^\n]*Math\.min\(200, Math\.max\(75, v\.petSize\)\) \/ 100/);
+});
