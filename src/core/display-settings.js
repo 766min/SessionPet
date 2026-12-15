@@ -4,6 +4,7 @@ const DISPLAY_DEFAULTS = Object.freeze({
   alwaysOnTop: true,
   displayHours: 3,
   arrangeMode: false,
+  petScale: 100,
 });
 
 const validators = {
@@ -12,6 +13,8 @@ const validators = {
   alwaysOnTop: (value) => typeof value === 'boolean',
   displayHours: (value) => value === 1 || value === 3,
   arrangeMode: (value) => typeof value === 'boolean',
+  // pet and emoji size in percent: 75 to 200 in steps of 25
+  petScale: (value) => Number.isInteger(value) && value >= 75 && value <= 200 && value % 25 === 0,
 };
 
 function validDisplaySetting(key, value) {

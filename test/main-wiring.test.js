@@ -396,7 +396,7 @@ test('old settings gain missing defaults and reset only changes display settings
   const oldPositions = { 'resting-basket': { x: 412, y: 187 } };
   const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
   assert.deepEqual({ ...homeState().settings }, {
-    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false,
+    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100,
   });
   assert.equal(files.get('settings.json').homeSeen, true);
   const saved = [];
