@@ -636,7 +636,6 @@ function connectMessages() {
       });
       const members = pickMembers(held.id, items);
       if (members.length < 2) return null;
-      const area = items.find((item) => item.id === held.id).area;
       const group = members.map(({ id }) => pets.get(id));
       // Only the chosen windows stop their animation; their window follows the final spot right away.
       for (const pet of group) {
@@ -659,14 +658,26 @@ function connectMessages() {
             for (const pet of live) if (pet !== held && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); }
           }
           const byId = new Map(live.map((pet) => [pet.id, pet]));
-          // Edge limits use only the members still alive, so a departed pet does not hold the rest back.
+          // The display under the dragged pet decides where the group may stand, so a drag can carry everyone to the next display
+          // and the whole group stops at that display's edge. Edge limits use only the members still alive.
+          const start = members[0];
+          const { width, height } = cat();
+          const area = screen.getDisplayNearestPoint({ x: Math.round(start.x + dx + width / 2), y: Math.round(start.y + dy + height / 2) }).workArea;
           return moveGroup(members.filter(({ id }) => byId.has(id)), dx, dy, area, settings.petScale)
             .map((next) => ({ ...next, pet: byId.get(next.id) }));
         },
       };
     },
     savePlacements: (list) => {
-      if (appliedArrangeMode || DEMO || SHOT) return;
+      if (appliedArrangeMode) return;
+      // Dropped on another display: the pets now live there (like F8), so rows, new pets and the basket do not go back.
+      const { width, height } = cat();
+      const target = list[0] && screen.getDisplayNearestPoint({ x: Math.round(list[0].pos.x + width / 2), y: Math.round(list[0].pos.y + height / 2) });
+      if (target && target.id !== referenceDisplay().id) {
+        settings.referenceDisplay = referenceOf(target);
+        if (!DEMO && !SHOT) save(cfgFile(), settings);
+      }
+      if (DEMO || SHOT) return;
       for (const pet of list) savePetPlacement(pet, pet.pos, false);
       save(posFile(), positions);
     },

@@ -489,12 +489,13 @@ test('restoring free placement after a display disconnect avoids overlap and pre
 });
 
 // Two displays side by side; pets a and b and the basket stand on the left one, c on the right one.
-function loadShiftDrag(files = {}) {
+function loadShiftDrag(files = {}, rightHeight = 800) {
   const now = Date.now();
   const main = loadPetRefresh('chick', { a: { x: 100, y: 300 }, b: { x: 400, y: 500 }, c: { x: 1500, y: 300 } }, 800, files);
   const left = { id: 1, workArea: { x: 0, y: 0, width: 1280, height: 800 } };
-  const right = { id: 2, workArea: { x: 1280, y: 0, width: 1280, height: 800 } };
+  const right = { id: 2, workArea: { x: 1280, y: 0, width: 1280, height: rightHeight } };
   main.screen.getDisplayNearestPoint = (point) => (point.x >= 1280 ? right : left);
+  main.screen.getAllDisplays = () => [left, right];
   main.screen.getPrimaryDisplay = () => left;
   const session = (id, state = 'working', minutesAgo = 0) => ({ id, tool: 'openbot', state, since: now - minutesAgo * 60_000 });
   const list = [session('a'), session('b'), session('c'), session('rest', 'idle', 30)];
@@ -531,6 +532,49 @@ test('Shift-drag stops the whole group at the edge of the display and keeps its 
   assert.deepEqual(t.pos('b'), { x: before.b.x - before.a.x, y: before.b.y });
   assert.deepEqual(t.pos('resting-basket'), { x: before.basket.x - before.a.x, y: before.basket.y });
   assert.equal(t.pos('c').x >= 1280, true);
+});
+
+test('Shift-drag carries the whole group to the next display and keeps its shape', () => {
+  const t = loadShiftDrag();
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 600, y: 0 }, { x: 1300, y: 0 }], true);
+  for (const name of Object.keys(before)) {
+    const now = t.pos(name === 'basket' ? 'resting-basket' : name);
+    assert.equal(now.x >= 1280 && now.x + 56 <= 2560, true, name);
+    assert.equal(now.x - t.pos('a').x, before[name].x - before.a.x, name);
+    assert.equal(now.y, before[name].y, name);
+  }
+  assert.equal(t.pos('c').x, 1500);
+});
+
+test('Shift-drag stops the group at the edge of the next display, which can be lower than the first one', () => {
+  const t = loadShiftDrag({}, 600);
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 1300, y: 0 }, { x: 5000, y: 0 }], true);
+  const now = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  assert.equal(Math.max(...Object.values(now).map((p) => p.x)), 2560 - 56);
+  assert.equal(Math.max(...Object.values(now).map((p) => p.y)), 600 - 68);
+  for (const name of Object.keys(now)) {
+    assert.equal(now[name].x - now.a.x, before[name].x - before.a.x, name);
+    assert.equal(now[name].y - now.a.y, before[name].y - before.a.y, name);
+  }
+});
+
+test('Shift-drag dropped on the next display saves the pets once and makes that display the home display', () => {
+  const t = loadShiftDrag();
+  t.writes.length = 0;
+  t.drag('a', [{ x: 700, y: 0 }, { x: 1300, y: 0 }], true, false);
+  assert.equal(t.writes.length, 0);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, t.pos('a').x);
+  assert.equal(t.files.get('settings.json').referenceDisplay.id, 2);
+});
+
+test('Shift-drag that ends on the same display leaves the home display alone', () => {
+  const t = loadShiftDrag();
+  t.drag('a', [{ x: -20, y: 0 }], true);
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
 });
 
 test('Shift-drag saves every moved pet in one write when the drag ends', () => {

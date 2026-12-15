@@ -18,7 +18,9 @@ function clampOffset(dx, dy, members, area, scale = DEFAULT_PET_SCALE) {
   const highX = Math.min(...members.map((m) => area.x + Math.max(0, area.width - width) - m.x));
   const lowY = Math.max(...members.map((m) => area.y - m.y));
   const highY = Math.min(...members.map((m) => area.y + Math.max(0, area.height - height) - m.y));
-  const limit = (value, low, high) => Math.min(Math.max(value, Math.min(low, 0)), Math.max(high, 0));
+  // A group that fits is pulled fully inside the area (also when it comes from a taller display next door);
+  // one that is wider or taller than the area cannot fit, so it only holds still instead of jumping.
+  const limit = (value, low, high) => (low <= high ? Math.min(Math.max(value, low), high) : Math.min(Math.max(value, Math.min(low, 0)), Math.max(high, 0)));
   return { dx: limit(dx, lowX, highX), dy: limit(dy, lowY, highY) };
 }
 

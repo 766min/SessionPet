@@ -41,7 +41,7 @@ function registerPetMessages(ipcMain, { petOf, layout, getDrag, setDrag, cursorP
     const to = drag.cursor ? cursorPosition() : point;
     if (!Number.isFinite(to?.x) || !Number.isFinite(to?.y)) return;
     if (drag.group) {
-      // Each window keeps to the display the drag started on, so no cursor point is used for the layout.
+      // The group picks its display itself (the one under the dragged pet), so no cursor point is used for the layout.
       for (const { pet, x, y } of drag.group.move(to.x - drag.sx, to.y - drag.sy)) {
         pet.pos = { x, y };
         layout(pet);

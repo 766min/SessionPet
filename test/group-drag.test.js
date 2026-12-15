@@ -49,3 +49,10 @@ test('a group that is already wider than the area does not jump', () => {
   const members = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 300, y: 0 }];
   assert.deepEqual(clampOffset(50, 0, members, narrow), { dx: 0, dy: 0 });
 });
+
+test('the same group fits a lower display next to the first one and stops together at its edges', () => {
+  const lower = { x: 1280, y: 0, width: 1280, height: 600 };
+  const members = pickMembers('a', [item('a', 100, 300), item('b', 400, 500), item('basket', 1216, 724)]);
+  const moved = moveGroup(members, 1300, 0, lower);
+  assert.deepEqual(moved.map((m) => [m.x, m.y]), [[1388, 108], [1688, 308], [2504, 532]]);
+});
