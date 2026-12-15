@@ -23,6 +23,7 @@ const { DISPLAY_DEFAULTS, displaySettings } = require('../core/display-settings'
 const {
   petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets,
 } = require('../core/pet-placement');
+const { orderDisplays, nextDisplay, mapToArea, referenceOf, resolveReference } = require('../core/display-order');
 
 const DEMO = process.argv.includes('--demo');
 const SHOT = (process.argv.find((x) => x.startsWith('--shot=')) || '').slice(7);
@@ -83,7 +84,14 @@ function save(file, data) {
     return false;
   }
 }
-const home = () => { const a = screen.getPrimaryDisplay().workArea, c = cat(); return { x: a.x + a.width - c.width - 40, y: a.y + a.height - c.height - 8 }; };
+// The display the pets live on: the one F8 last chose (saved in settings.json), or the primary one
+// when none was chosen or the chosen one is not connected right now.
+function referenceDisplay() {
+  const primary = screen.getPrimaryDisplay();
+  return settings.referenceDisplay ? resolveReference(screen.getAllDisplays(), settings.referenceDisplay, primary) : primary;
+}
+const referenceArea = () => referenceDisplay().workArea;
+const home = () => { const a = referenceArea(), c = cat(); return { x: a.x + a.width - c.width - 40, y: a.y + a.height - c.height - 8 }; };
 
 function clampCat(p, point = { x: Math.round(p.x + cat().width / 2), y: Math.round(p.y + cat().height / 2) }) {
   const a = screen.getDisplayNearestPoint(point).workArea;
@@ -120,7 +128,7 @@ function savedSpot(id) {
 }
 
 function freeSpot(taken) {
-  const area = screen.getPrimaryDisplay().workArea;
+  const area = referenceArea();
   const first = clampToWorkArea(home(), area, settings.petScale);
   const { height, step } = cat();
   for (let y = first.y; y >= area.y; y -= height) {
@@ -133,7 +141,7 @@ function freeSpot(taken) {
 }
 
 function freePlacement(id, taken, visible = []) {
-  const fallbackBasket = basketPosition(screen.getPrimaryDisplay().workArea, settings.petScale);
+  const fallbackBasket = basketPosition(referenceArea(), settings.petScale);
   const saved = savedSpot(id);
   const spot = saved && clampCat(saved);
   if (id === BASKET_ID) return spot || fallbackBasket;
@@ -225,6 +233,48 @@ function rescalePets(from, to) {
   if (!DEMO && !SHOT) save(posFile(), positions);
 }
 
+// F8: every pet and the basket go to the next display (left to right, last to first). The pressed pet's display
+// is the starting point (in arrange mode, the display the row stands on). Free spots move with them and the new
+// display is remembered, so turning arrange mode off or restarting does not send anyone back.
+function moveToNextDisplay(source) {
+  if (drag) return;
+  const displays = screen.getAllDisplays();
+  if (displays.length < 2) return;
+  const at = (p) => screen.getDisplayNearestPoint({ x: Math.round(p.x + cat().width / 2), y: Math.round(p.y + cat().height / 2) });
+  for (const pet of pets.values()) {
+    const motion = motions.get(pet);
+    if (motion) pet.pos = motion.to;
+    motions.delete(pet);
+  }
+  const target = nextDisplay(displays, appliedArrangeMode ? referenceDisplay() : at(source.pos));
+  if (!target) return;
+  const to = target.workArea;
+  const moved = new Map();
+  for (const pet of pets.values()) {
+    if (!appliedArrangeMode) moved.set(pet, { atSpot: sameSpot(savedSpot(pet.id), pet.pos), pos: mapToArea(pet.pos, at(pet.pos).workArea, to, settings.petScale) });
+    if (pet.open) {
+      pet.open = false;
+      pet.win.setIgnoreMouseEvents(false);
+    }
+  }
+  for (const [id, spot] of Object.entries(positions)) {
+    if (savedSpot(id)) positions[id] = { ...spot, ...mapToArea(spot, at(spot).workArea, to, settings.petScale) };
+  }
+  settings.referenceDisplay = referenceOf(target);
+  if (!DEMO && !SHOT) save(cfgFile(), settings);
+  for (const [pet, { atSpot, pos }] of moved) {
+    pet.pos = pos;
+    if (pet.ready) layout(pet);
+    if (atSpot && positions[pet.id]) positions[pet.id] = { ...positions[pet.id], x: pet.pos.x, y: pet.pos.y };
+  }
+  if (!DEMO && !SHOT) save(posFile(), positions);
+  // arrange mode: the row is laid out again on the new display
+  if (appliedArrangeMode) {
+    for (const pet of pets.values()) if (pet.ready) layout(pet);
+    tick();
+  }
+}
+
 function applyWindowSettings() {
   const changedAppearance = settings.bubbleOpacity !== appliedSettings.bubbleOpacity || settings.textSize !== appliedSettings.textSize
     || settings.petScale !== appliedSettings.petScale;
@@ -261,6 +311,13 @@ function createPet(s, target) {
   pets.set(s.id, pet);
   if (!settings.arrangeMode && !DEMO && !SHOT) savePetPlacement(pet, savedSpot(pet.id) ?? pet.pos);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'pet', 'index.html'), { query: { animal, palette } });
+  // F8 is read only while this window has the keyboard focus (no global shortcut): in other apps F8 stays theirs.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F8' || input.isAutoRepeat) return;
+    if (input.shift || input.control || input.alt || input.meta) return;
+    event.preventDefault();
+    moveToNextDisplay(pet);
+  });
   win.webContents.on('did-finish-load', () => {
     pet.ready = true;
     layout(pet);
@@ -334,7 +391,7 @@ function refreshPets(readSessions) {
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
   const { visible, resting, targets } = arranged
-    ? arrangePets(partition.visible, partition.resting, screen.getPrimaryDisplay().workArea, BASKET_ID, drag?.p.id, settings.petScale)
+    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale)
     : partition;
   if (targets) saveRow(targets);
   applyWindowSettings();
@@ -583,7 +640,15 @@ function connectMessages() {
       // Shutdown of an external display can interrupt its mouse capture.
       drag = null;
       if (appliedArrangeMode) tick();
-      else for (const pet of pets.values()) layout(pet);
+      else {
+        for (const pet of pets.values()) {
+          // A display that came back brings the pet home: the saved spot wins while it lies on a connected display.
+          // While its display is missing the pet only stands on a temporary spot; nothing is saved here.
+          const spot = savedSpot(pet.id);
+          if (spot && sameSpot(clampCat(spot), spot)) pet.pos = { x: spot.x, y: spot.y };
+          layout(pet);
+        }
+      }
     }, 75);
   };
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, reflow);
