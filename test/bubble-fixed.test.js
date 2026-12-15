@@ -19,7 +19,8 @@ test('empty cells fall back to a dash instead of disappearing', () => {
 
 test('every cell has a fixed height and long text is cut', () => {
   for (const sel of ['.now', '.hist', '.task', '.foot', '.pg']) {
-    assert.match(css, new RegExp(`${sel.replace('.', '\\.')} \\{[^}]*height: \\d+px`), `${sel} needs a fixed height`);
+    // fixed heights follow the text size setting: calc(Npx * var(--ts))
+    assert.match(css, new RegExp(`${sel.replace('.', '\\.')} \\{[^}]*height: (?:\\d+px|calc\\(\\d+px \\* var\\(--ts\\)\\))`), `${sel} needs a fixed height`);
   }
   assert.match(css, /\.body\.list \{ height: \d+px; \}/, 'basket list keeps a fixed height');
   assert.match(css, /\.foot \{[^}]*flex-wrap: nowrap/);

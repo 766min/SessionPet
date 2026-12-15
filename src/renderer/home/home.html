@@ -15,39 +15,125 @@
     </div>
   </header>
 
-  <main>
-    <section aria-labelledby="h-llm">
-      <h2 id="h-llm">MY LLMS</h2>
-      <p class="hint">쓰는 LLM을 켜면 그 세션마다 동물이 생겨요. 이 컴퓨터 안의 기록만 읽어요. 동물은 LLM마다 골라서 언제든 바꿀 수 있어요.</p>
-      <p class="hint">Grok Build, Antigravity, Cursor를 켜면 작업 상태를 이 PC에 기록해요.</p>
-      <div id="provider-error" role="alert"></div>
-      <ul id="providers" class="providers"></ul>
-    </section>
+  <nav class="tabs" role="tablist" aria-label="홈 화면 구역">
+    <button type="button" role="tab" id="tab-home" aria-selected="true" aria-controls="panel-home" class="tab">홈</button>
+    <button type="button" role="tab" id="tab-settings" aria-selected="false" aria-controls="panel-settings" class="tab" tabindex="-1">설정</button>
+  </nav>
 
-    <section aria-labelledby="h-set">
-      <h2 id="h-set">SETTINGS</h2>
-      <ul class="opts">
-        <li>
-          <div><b>윈도우 시작할 때 켜기</b><span id="login-note" class="muted"></span></div>
-          <label class="switch"><input type="checkbox" id="opt-login"><i></i><span class="sr">윈도우 시작할 때 켜기</span></label>
-        </li>
-        <li>
-          <div><b>동물 자리 초기화</b><span class="muted">모든 동물을 화면 오른쪽 아래로 모아요</span></div>
-          <button id="btn-reset" class="btn">초기화</button>
-        </li>
-        <li>
-          <div><b>훅에 요청 내용 저장</b><span class="muted">켜면 새 요청의 앞 400자를 이 PC의 Session Pet 훅 기록에 저장해요.</span></div>
-          <label class="switch"><input type="checkbox" id="opt-hook-prompts"><i></i><span class="sr">훅에 요청 내용 저장</span></label>
-        </li>
-        <li>
-          <div><b>Session Pet 훅 기록 지우기</b><span class="muted">Grok Build, Antigravity, Cursor의 Session Pet 기록만 지워요. 새 기록은 마지막 활동 3시간 뒤 자동 정리하고, 이전 버전 기록은 직접 지울 수 있어요.</span></div>
-          <button id="btn-clear-hook-logs" class="btn">기록 지우기</button>
-        </li>
-      </ul>
-      <div id="hook-error" role="alert"></div>
-      <div id="hook-result" role="status"></div>
-    </section>
+  <main>
+    <div id="panel-home" role="tabpanel" aria-labelledby="tab-home">
+      <section aria-labelledby="h-llm">
+        <h2 id="h-llm">MY LLMS</h2>
+        <p class="hint">쓰는 LLM을 켜면 그 세션마다 동물이 생겨요. 이 컴퓨터 안의 기록만 읽어요. 동물은 LLM마다 골라서 언제든 바꿀 수 있어요.</p>
+        <p class="hint">Grok Build, Antigravity, Cursor를 켜면 작업 상태를 이 PC에 기록해요.</p>
+        <div id="provider-error" role="alert"></div>
+        <ul id="providers" class="providers"></ul>
+      </section>
+    </div>
+
+    <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <section aria-labelledby="g-display">
+        <h2 id="g-display">표시</h2>
+        <ul class="opts">
+          <li class="stack">
+            <div class="txt"><b id="l-bubbleOpacity">말풍선 배경 불투명도</b><span id="d-bubbleOpacity" class="muted">낮출수록 뒤 화면이 비쳐 보여요. 글자는 늘 선명해요.</span></div>
+            <div class="slider">
+              <input type="range" id="opt-bubbleOpacity" min="40" max="100" step="1" aria-labelledby="l-bubbleOpacity" aria-describedby="d-bubbleOpacity">
+              <output id="v-bubbleOpacity" for="opt-bubbleOpacity">88%</output>
+            </div>
+            <p class="item-err" id="e-bubbleOpacity" role="alert"></p>
+          </li>
+          <li>
+            <div class="txt"><b id="l-textSize">글자 크기</b><span id="d-textSize" class="muted">말풍선 글자 크기예요.</span></div>
+            <div class="seg" role="radiogroup" aria-labelledby="l-textSize" aria-describedby="d-textSize" id="seg-textSize">
+              <label><input type="radio" name="textSize" value="small"><span>작게</span></label>
+              <label><input type="radio" name="textSize" value="normal"><span>보통</span></label>
+              <label><input type="radio" name="textSize" value="large"><span>크게</span></label>
+            </div>
+            <p class="item-err" id="e-textSize" role="alert"></p>
+          </li>
+          <li>
+            <div class="txt"><b id="l-displayHours">화면에 표시하는 시간</b><span id="d-displayHours" class="muted">마지막 활동 뒤 이 시간이 지나면 화면에서 빠져요.</span></div>
+            <div class="seg" role="radiogroup" aria-labelledby="l-displayHours" aria-describedby="d-displayHours" id="seg-displayHours">
+              <label><input type="radio" name="displayHours" value="1"><span>1시간</span></label>
+              <label><input type="radio" name="displayHours" value="3"><span>3시간</span></label>
+            </div>
+            <p class="item-err" id="e-displayHours" role="alert"></p>
+          </li>
+          <li class="preview-row" aria-hidden="true">
+            <div class="preview-bg"><div class="preview"><b>미리보기</b><span>이렇게 보여요. 글자는 늘 선명해요.</span></div></div>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="g-behave">
+        <h2 id="g-behave">동작</h2>
+        <ul class="opts">
+          <li>
+            <div class="txt"><b id="l-alwaysOnTop">항상 위에 표시</b><span id="d-alwaysOnTop" class="muted">켜면 동물이 다른 창 위에 떠 있어요. 끄면 일반 창처럼 겹쳐요.</span></div>
+            <label class="switch"><input type="checkbox" id="opt-alwaysOnTop" aria-labelledby="l-alwaysOnTop" aria-describedby="d-alwaysOnTop"><i></i></label>
+            <p class="item-err" id="e-alwaysOnTop" role="alert"></p>
+          </li>
+          <li>
+            <div class="txt"><b id="l-login">윈도우 시작할 때 켜기</b><span id="login-note" class="muted"></span></div>
+            <label class="switch"><input type="checkbox" id="opt-login" aria-labelledby="l-login" aria-describedby="login-note"><i></i></label>
+            <p class="item-err" id="e-openAtLogin" role="alert"></p>
+          </li>
+          <li>
+            <div class="txt"><b id="l-hp">훅에 요청 내용 저장</b><span id="d-hp" class="muted">켜면 새 요청의 앞 400자를 이 PC의 Session Pet 훅 기록에 저장해요.</span></div>
+            <label class="switch"><input type="checkbox" id="opt-hook-prompts" aria-labelledby="l-hp" aria-describedby="d-hp"><i></i></label>
+          </li>
+        </ul>
+        <div id="hook-error" role="alert"></div>
+      </section>
+
+      <section aria-labelledby="g-layout">
+        <h2 id="g-layout">배치</h2>
+        <ul class="opts">
+          <li>
+            <div class="txt"><b id="l-arrangeMode">정렬 모드</b><span id="d-arrangeMode" class="muted">펫이 주 모니터 아래에 한 줄로 서요. 끄면 원래 자리로 돌아가요.</span></div>
+            <label class="switch"><input type="checkbox" id="opt-arrangeMode" aria-labelledby="l-arrangeMode" aria-describedby="d-arrangeMode"><i></i></label>
+            <p class="item-err" id="e-arrangeMode" role="alert"></p>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="g-reset">
+        <h2 id="g-reset">초기화</h2>
+        <ul class="opts">
+          <li>
+            <div class="txt"><b id="l-pos">동물 자리 초기화</b><span id="d-pos" class="muted">모든 동물을 화면 오른쪽 아래로 모아요</span></div>
+            <button id="btn-reset" class="btn" aria-describedby="d-pos">초기화</button>
+          </li>
+          <li>
+            <div class="txt"><b id="l-rs">설정 초기화</b><span id="d-rs" class="muted">표시와 동작 설정을 기본값으로 되돌려요.</span></div>
+            <button id="btn-reset-settings" class="btn" aria-describedby="d-rs">기본값으로</button>
+            <p class="item-err" id="e-resetSettings" role="alert"></p>
+            <p class="item-ok" id="ok-resetSettings" role="status"></p>
+          </li>
+          <li>
+            <div class="txt"><b id="l-hl">Session Pet 훅 기록 지우기</b><span id="d-hl" class="muted">Grok Build, Antigravity, Cursor의 Session Pet 기록만 지워요. 새 기록은 마지막 활동 3시간 뒤 자동 정리하고, 이전 버전 기록은 직접 지울 수 있어요.</span></div>
+            <button id="btn-clear-hook-logs" class="btn" aria-describedby="d-hl">기록 지우기</button>
+          </li>
+        </ul>
+        <div id="hook-result" role="status"></div>
+      </section>
+    </div>
   </main>
+
+  <div id="reset-dialog" class="overlay" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="rd-title" aria-describedby="rd-body">
+      <h3 id="rd-title">설정을 기본값으로 되돌릴까요?</h3>
+      <div id="rd-body">
+        <p><b>되돌려요</b>불투명도·글자 크기·항상 위·표시 시간·정렬</p>
+        <p><b>그대로 둬요</b>시작 시 실행·LLM 켜기·동물 선택·동물 자리</p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="rd-cancel" class="btn">취소</button>
+        <button type="button" id="rd-ok" class="btn primary">되돌리기</button>
+      </div>
+    </div>
+  </div>
 
   <footer>
     <span id="ver" class="muted"></span>

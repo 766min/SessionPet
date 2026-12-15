@@ -119,9 +119,145 @@
     $('opt-hook-prompts').disabled = d.hookControlsDisabled;
     $('btn-clear-hook-logs').disabled = d.hookControlsDisabled;
     $('hook-error').textContent = d.hookSetupError || '';
+    syncSettings(d.settings);
   }
 
-  $('opt-login').addEventListener('change', async (e) => render(await window.home.set('openAtLogin', e.target.checked)));
+  // ---------- 설정 탭: every change applies at once, there is no save button ----------
+  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false };
+  const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
+  let cur = { ...DEFAULTS };     // the values the app has really saved
+  const seq = {};                // newest request per key: an older answer never overwrites a newer choice
+  let dragging = false;          // the slider is being dragged: do not move it from under the finger
+  const pending = new Set();     // keys with a request on the way: an old update must not flip them back
+
+  function showError(key, msg) { const el = $('e-' + key); if (el) el.textContent = msg || ''; }
+
+  function paintOpacity(v) {
+    $('v-bubbleOpacity').textContent = `${v}%`;
+    $('opt-bubbleOpacity').setAttribute('aria-valuetext', `${v}%`);
+    document.documentElement.style.setProperty('--pv-a', String(v / 100));
+  }
+
+  function paintSettings(v) {
+    if (!dragging && !pending.has('bubbleOpacity')) { $('opt-bubbleOpacity').value = v.bubbleOpacity; paintOpacity(v.bubbleOpacity); }
+    if (!pending.has('textSize')) {
+      for (const r of document.querySelectorAll('input[name="textSize"]')) r.checked = r.value === v.textSize;
+      document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[v.textSize] || 1));
+    }
+    if (!pending.has('displayHours')) for (const r of document.querySelectorAll('input[name="displayHours"]')) r.checked = Number(r.value) === v.displayHours;
+    if (!pending.has('alwaysOnTop')) $('opt-alwaysOnTop').checked = !!v.alwaysOnTop;
+    if (!pending.has('arrangeMode')) $('opt-arrangeMode').checked = !!v.arrangeMode;
+  }
+
+  function syncSettings(incoming) {
+    if (incoming) cur = { ...DEFAULTS, ...incoming };
+    paintSettings(cur);
+  }
+
+  // send one value; on failure say why beside the item and put the old value back
+  async function change(key, value) {
+    const n = (seq[key] = (seq[key] || 0) + 1);
+    showError(key, '');
+    pending.add(key);
+    let result;
+    try { result = await window.home.set(key, value); } catch { result = { error: '저장하지 못했어요. 잠시 뒤 다시 해 주세요.' }; }
+    if (n !== seq[key]) return;     // a newer change is already on its way
+    pending.delete(key);
+    if (result.error) {
+      showError(key, result.error);
+      dragging = false;
+      paintSettings(result.settings ? { ...DEFAULTS, ...result.settings } : cur);
+    } else if (!result.settings) {
+      cur = { ...cur, [key]: value };
+    }
+    if (result.settings) cur = { ...DEFAULTS, ...result.settings };
+    render(result);
+  }
+
+  const slider = $('opt-bubbleOpacity');
+  let sendTimer = null, lastSent = 0;
+  // while dragging, the pet bubble follows about ten times a second, and the final value is always sent on release
+  function sendOpacity(final) {
+    clearTimeout(sendTimer);
+    const run = () => { lastSent = Date.now(); sendTimer = null; change('bubbleOpacity', Number(slider.value)); };
+    const wait = 100 - (Date.now() - lastSent);
+    if (final || wait <= 0) run(); else sendTimer = setTimeout(run, wait);
+  }
+  slider.addEventListener('pointerdown', () => { dragging = true; });
+  slider.addEventListener('input', () => { paintOpacity(Number(slider.value)); sendOpacity(false); });
+  slider.addEventListener('change', () => { dragging = false; sendOpacity(true); });
+  slider.addEventListener('blur', () => { dragging = false; });
+  window.addEventListener('pointerup', () => setTimeout(() => { dragging = false; }, 0));
+  for (const r of document.querySelectorAll('input[name="textSize"]')) {
+    r.addEventListener('change', () => { document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[r.value] || 1)); change('textSize', r.value); });
+  }
+  for (const r of document.querySelectorAll('input[name="displayHours"]')) r.addEventListener('change', () => change('displayHours', Number(r.value)));
+  $('opt-alwaysOnTop').addEventListener('change', (e) => change('alwaysOnTop', e.target.checked));
+  $('opt-arrangeMode').addEventListener('change', (e) => change('arrangeMode', e.target.checked));
+
+  // ---------- tabs ----------
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const scrollOf = {};
+  function selectTab(tab, focus) {
+    const main = document.querySelector('main');
+    const old = tabs.find((t) => t.getAttribute('aria-selected') === 'true');
+    if (old) scrollOf[old.id] = main.scrollTop;
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    main.scrollTop = scrollOf[tab.id] || 0;
+    if (focus) tab.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectTab(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      selectTab(tabs[to], true);
+    });
+  });
+
+  // ---------- 설정 초기화: a confirm screen first; cancel changes nothing ----------
+  const dialog = $('reset-dialog');
+  let dialogFrom = null;
+  function closeDialog() { dialog.hidden = true; (dialogFrom || $('btn-reset-settings')).focus(); dialogFrom = null; }
+  $('btn-reset-settings').addEventListener('click', () => {
+    dialogFrom = $('btn-reset-settings');
+    $('ok-resetSettings').textContent = '';
+    showError('resetSettings', '');
+    dialog.hidden = false;
+    $('rd-cancel').focus();
+  });
+  $('rd-cancel').addEventListener('click', closeDialog);
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) closeDialog(); });
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeDialog(); return; }
+    if (e.key !== 'Tab') return;
+    const f = [$('rd-cancel'), $('rd-ok')];
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[1].focus(); } else if (!e.shiftKey && i === 1) { e.preventDefault(); f[0].focus(); }
+  });
+  $('rd-ok').addEventListener('click', async () => {
+    closeDialog();
+    let result;
+    try { result = await window.home.set('resetSettings', true); } catch { result = { error: '설정을 되돌리지 못했어요. 잠시 뒤 다시 해 주세요.' }; }
+    if (result.error) showError('resetSettings', result.error);
+    else $('ok-resetSettings').textContent = '표시와 동작 설정을 기본값으로 되돌렸어요.';
+    if (result.settings) cur = { ...DEFAULTS, ...result.settings };
+    else if (!result.error) cur = { ...DEFAULTS };
+    render(result);
+  });
+
+  $('opt-login').addEventListener('change', async (e) => {
+    showError('openAtLogin', '');
+    const result = await window.home.set('openAtLogin', e.target.checked);
+    showError('openAtLogin', result.error);
+    render(result);
+  });
   $('opt-hook-prompts').addEventListener('change', async (e) => {
     const result = await window.home.set('hookPrompts', e.target.checked);
     render(result);
@@ -136,7 +272,7 @@
   $('btn-reset').addEventListener('click', () => window.home.resetPositions());
   $('btn-quit').addEventListener('click', () => window.home.quit());
   $('btn-close').addEventListener('click', () => window.close());
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
-  window.home.onUpdate((d) => { if (!document.activeElement || document.activeElement.tagName !== 'INPUT') render(d); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dialog.hidden) window.close(); });
+  window.home.onUpdate((d) => { if (!dragging) render(d); });
   window.home.get().then(render);
 })();
