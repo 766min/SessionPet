@@ -81,9 +81,9 @@ Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they re
 ## Moving pets
 
 - **Drag**: drag one pet anywhere. It remembers its spot.
-- **Shift + drag**: hold Shift while dragging a pet and every pet and the basket on the same monitor move together, keeping their spacing. Drag onto the next monitor and the whole group follows it; the group stops together at that monitor's edge. In arrange mode Shift + drag works like a normal drag.
+- **Shift + drag**: hold Shift while dragging a pet and every pet and the basket on the same monitor move together, keeping their spacing. Drag onto the next monitor and the whole group follows it; the group stops together at that monitor's edge. The group only moves to a monitor it fits on as a whole; if it is spread too wide for a smaller monitor it stays on the last monitor it fit on. In arrange mode Shift + drag works like a normal drag.
 - **F8**: click a pet or the basket once, then press F8. All pets and the basket move to the next monitor (left to right, then back to the first). F8 is read only while a pet window has the keyboard focus, so it is ignored while you use another app. In arrange mode the row stands along the bottom of the new monitor.
-- The monitor you moved to (by F8 or by dropping a Shift group there) is remembered as the home monitor. Arrange mode, new pets and the basket use it. If it is not connected, the primary monitor is used until it returns.
+- The monitor you moved to (by F8, or by dropping a Shift group on a different monitor than it started on) is remembered as the home monitor. Arrange mode, new pets and the basket use it. Moving a group around inside the same monitor does not change it. If it is not connected, the primary monitor is used until it returns.
 
 ## Settings tab
 
