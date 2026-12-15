@@ -206,16 +206,21 @@ function alwaysOnTop(pet) {
 
 // A new size keeps each pet's feet where they were, pulls it onto the screen and stores the result.
 function rescalePets(from, to) {
-  for (const [id, spot] of Object.entries(positions)) {
-    if (savedSpot(id)) positions[id] = { ...spot, ...rescaleAtFeet(spot, from, to) };
-  }
+  // A pet standing in a stand-in spot (its saved spot is on a disconnected display) must not overwrite that saved spot.
+  const atSavedSpot = new Set();
   for (const pet of pets.values()) {
     const motion = motions.get(pet);
     if (motion) pet.pos = motion.to;
     motions.delete(pet);
+    if (sameSpot(savedSpot(pet.id), pet.pos)) atSavedSpot.add(pet);
+  }
+  for (const [id, spot] of Object.entries(positions)) {
+    if (savedSpot(id)) positions[id] = { ...spot, ...rescaleAtFeet(spot, from, to) };
+  }
+  for (const pet of pets.values()) {
     pet.pos = rescaleAtFeet(pet.pos, from, to);
     if (pet.ready) layout(pet); else pet.pos = clampCat(pet.pos);
-    if (!appliedArrangeMode && !DEMO && !SHOT) savePetPlacement(pet);
+    if (!appliedArrangeMode && !DEMO && !SHOT && atSavedSpot.has(pet)) savePetPlacement(pet);
   }
   if (!DEMO && !SHOT) save(posFile(), positions);
 }

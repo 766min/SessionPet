@@ -252,3 +252,20 @@ test('growing the pet while its bubble is open keeps the bubble window around th
   assert.equal(pet.win.bounds.height, 528);
   assert.deepEqual({ ...pet.pos }, { x: 572, y: 432 });
 });
+
+test('a pet standing in a stand-in spot keeps its saved spot (rescaled) instead of saving the stand-in', () => {
+  // its saved spot is on a display that is not connected
+  const { main, refresh } = start({ a: { x: -400, y: 400 }, b: { x: 600, y: 300 } }, {});
+  const a = main.pets.get('a');
+  assert.notDeepEqual({ ...a.pos }, { x: -400, y: 400 });
+  assert.deepEqual({ x: main.files.get('positions.json').a.x, y: main.files.get('positions.json').a.y }, { x: -400, y: 400 });
+  main.settings.petScale = 200;
+  refresh();
+  assert.deepEqual({ ...main.files.get('positions.json').a, animal: undefined, palette: undefined },
+    { x: -400 + 28 - 56, y: 400 + 68 - 136, animal: undefined, palette: undefined });
+  // the pet that was on screen is saved at its new spot as usual
+  assert.deepEqual({ ...main.files.get('positions.json').b }, { x: 572, y: 232, animal: 'chick', palette: main.pets.get('b').palette });
+  // the stand-in window itself is still on screen and the right size
+  assert.deepEqual(clampToWorkArea(a.pos, area, 200), { ...a.pos });
+  assert.equal(a.win.bounds.width, 112);
+});
