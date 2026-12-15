@@ -13,6 +13,7 @@ const { readDesktopSessions, readPlanLimits } = require('../providers');
 const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
+const { pickMembers, moveGroup } = require('../core/group-drag');
 const {
   HOOK_PROVIDERS, configPath, hookEnabled, configureHook,
   updateHookScript, hookPromptsEnabled, setHookPrompts,
@@ -237,13 +238,13 @@ function applyWindowSettings() {
   appliedSettings = displaySettings(settings);
 }
 
-function savePetPlacement(pet, target = pet.pos) {
+function savePetPlacement(pet, target = pet.pos, write = true) {
   delete positions[pet.id];
   positions[pet.id] = { x: target.x, y: target.y, animal: pet.animal, palette: pet.palette };
   const basket = positions[BASKET_ID];
   positions = Object.fromEntries(Object.entries(positions).filter(([id]) => id !== BASKET_ID).slice(-40));
   if (basket) positions[BASKET_ID] = basket;
-  save(posFile(), positions);
+  if (write) save(posFile(), positions);
 }
 
 function createPet(s, target) {
@@ -566,6 +567,40 @@ function connectMessages() {
     cursorPosition: () => screen.getCursorScreenPoint(),
     savePlacement: (pet) => {
       if (!appliedArrangeMode && !DEMO && !SHOT) savePetPlacement(pet);
+    },
+    // Shift-drag: the pets on the dragged pet's display move as one; arranged rows keep the normal drag.
+    startGroup: (held) => {
+      if (appliedArrangeMode || settings.arrangeMode) return null;
+      const { width, height } = cat();
+      const ready = [...pets.values()].filter((pet) => pet.ready);
+      const items = ready.map((pet) => {
+        const motion = motions.get(pet);
+        if (motion) pet.pos = motion.to;
+        motions.delete(pet);
+        const display = screen.getDisplayNearestPoint({ x: Math.round(pet.pos.x + width / 2), y: Math.round(pet.pos.y + height / 2) });
+        return { id: pet.id, pos: { ...pet.pos }, displayId: display.id, area: display.workArea };
+      });
+      const members = pickMembers(held.id, items);
+      if (members.length < 2) return null;
+      const area = items.find((item) => item.id === held.id).area;
+      const group = members.map(({ id }) => pets.get(id));
+      let closed = false;
+      return {
+        pets: group,
+        move: (dx, dy) => {
+          if (!closed) {
+            closed = true;
+            // Other pets' open bubbles would drag a big window around.
+            for (const pet of group) if (pet !== held && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); }
+          }
+          return moveGroup(members, dx, dy, area, settings.petScale).map((next) => ({ ...next, pet: pets.get(next.id) }));
+        },
+      };
+    },
+    savePlacements: (list) => {
+      if (appliedArrangeMode || DEMO || SHOT) return;
+      for (const pet of list) savePetPlacement(pet, pet.pos, false);
+      save(posFile(), positions);
     },
     finishDrag: () => { if (appliedArrangeMode || settings.arrangeMode) tick(); },
     stopMoving: (pet) => {
