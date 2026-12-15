@@ -3,7 +3,7 @@
 // the table lives in src/core/skins.js), each in its own
 // transparent, always-on-top window. A cat appears when a session opens and leaves
 // when it closes. Each cat gets its own color and its own speech bubble.
-const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell, dialog } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,7 +11,9 @@ const { randomUUID } = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { readDesktopSessions, readPlanLimits } = require('../providers');
 const { startApp } = require('./startup');
-const { createHomeSettings } = require('./home-settings');
+const { AUTO_UPDATE_DEFAULT, createHomeSettings } = require('./home-settings');
+const { createUpdateController, updateQuestion } = require('./auto-update');
+const { makeWindowsUpdater } = require('./windows-updater');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
 const {
   HOOK_PROVIDERS, configPath, hookEnabled, configureHook,
@@ -60,6 +62,17 @@ let appliedSettings = { ...DISPLAY_DEFAULTS };
 let motionTimer, displayTimer;
 const motions = new Map();
 let homeWin = null, lastAll = [];
+const updates = createUpdateController({
+  available: process.platform === 'win32' && app.isPackaged && !DEMO && !SHOT,
+  makeUpdater: makeWindowsUpdater,
+  async ask(phase, version, signal) {
+    const options = updateQuestion(phase, version, signal);
+    const { response } = await (homeWin && !homeWin.isDestroyed() && homeWin.isVisible()
+      ? dialog.showMessageBox(homeWin, options)
+      : dialog.showMessageBox(options));
+    return response;
+  },
+});
 let hookSetupError = null, lastHookCleanup = 0;
 const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : settings.providers[id] !== false;
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
@@ -399,7 +412,8 @@ function homeState(error = null) {
   const active = activeIds();
   return {
     error,
-    settings: displaySettings(settings),
+    settings: { ...displaySettings(settings), autoUpdateCheck: settings.autoUpdateCheck },
+    update: updates.snapshot(),
     version: app.getVersion(),
     packaged: app.isPackaged,
     openAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
@@ -466,6 +480,7 @@ if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('io.gi
 function restoreSettings() {
   const saved = load(cfgFile(), {});
   settings = Object.assign(settings, saved, displaySettings(saved));
+  settings.autoUpdateCheck = typeof saved.autoUpdateCheck === 'boolean' ? saved.autoUpdateCheck : AUTO_UPDATE_DEFAULT;
   appliedSettings = displaySettings(settings);
   settings.providers = settings.providers || {};
   settings.animals = settings.animals && typeof settings.animals === 'object' ? settings.animals : {};
@@ -484,7 +499,8 @@ function restoreSettings() {
   }
   positions = load(posFile(), {});
   arrangedPositions = load(rowFile(), {});
-  if (!DEMO && !SHOT && Object.keys(DISPLAY_DEFAULTS).some((key) => saved[key] !== settings[key])) save(cfgFile(), settings);
+  const settingKeys = [...Object.keys(DISPLAY_DEFAULTS), 'autoUpdateCheck'];
+  if (!DEMO && !SHOT && settingKeys.some((key) => saved[key] !== settings[key])) save(cfgFile(), settings);
   const homeRequested = process.argv.includes('--home');
   return DEMO ? homeRequested : !SHOT && (!saved.homeSeen || homeRequested);
 }
@@ -509,6 +525,13 @@ function connectMessages() {
       cleanHookLogs({ clear: true });
     },
     saveSettings: (next) => save(cfgFile(), next),
+    setUpdateEnabled: updates.setEnabled,
+    checkUpdateNow: () => {
+      if (!settings.autoUpdateCheck) return '업데이트 확인을 먼저 켜 주세요.';
+      if (updates.snapshot().status === 'unavailable') return '이 실행 환경에서는 업데이트를 확인할 수 없어요.';
+      void updates.check();
+      return null;
+    },
     refresh: tick,
     setOpenAtLogin: (openAtLogin) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin }); },
   });
@@ -563,7 +586,10 @@ if (SHOT || app.requestSingleInstanceLock()) {
       }
     },
     startPolling: () => setInterval(tick, 1000),
-  }).then(() => { if (SHOT) shotMode(); });
+  }).then(() => {
+    if (SHOT) shotMode();
+    updates.start(settings.autoUpdateCheck);
+  });
 } else {
   app.quit();
 }
