@@ -9,7 +9,7 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}, updater) {
   const files = new Map(Object.entries({ 'positions.json': savedPositions, ...initialFiles }));
   const ipc = new EventEmitter();
   const clock = { now: Date.now() };
@@ -24,7 +24,10 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
   const requireMain = createRequire(filename);
   const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
   const electron = {
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test' },
+    app: {
+      requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test',
+      isPackaged: Boolean(updater), setAppUserModelId() {}, getLoginItemSettings: () => ({}),
+    },
     ipcMain: Object.assign(ipc, { handle() {} }),
     screen: Object.assign(new EventEmitter(), {
       getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display,
@@ -46,13 +49,15 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
     restoreSettings();
     settings.animals.openbot = animal;
     connectMessages();
-    ({ refreshPets, resetPositions, pets, settings, homeState });
+    ({ refreshPets, resetPositions, pets, settings, homeState, updates });
   `, {
     animal, Date: class extends Date { static now() { return clock.now; } },
-    setTimeout: (fn) => timers.push(fn), __dirname: dirname(filename), process: { argv: [], env: {} },
+    setTimeout: (fn) => timers.push(fn), __dirname: dirname(filename),
+    process: { argv: [], env: {}, platform: updater ? 'win32' : undefined },
     require: (id) => {
       if (id === 'node:perf_hooks') return { performance: { now: () => clock.now } };
       if (id === 'electron') return electron;
+      if (id === './windows-updater' && updater) return { makeWindowsUpdater: () => updater };
       if (id === 'fs') return {
         writeFileSync: (name, json) => files.set(name, JSON.parse(json)),
         renameSync: (source, dest) => { files.set(dest, files.get(source)); files.delete(source); },
@@ -72,6 +77,19 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
   }, { filename });
   return { ...main, ipc, files, display, screen: electron.screen, flush, clock, setSessions: (list) => { main.sessions = list; } };
 }
+
+test('a failed update check leaves pet refresh working and exposes only status and time', async () => {
+  const updater = { checkForUpdates: async () => { throw new Error('connection failed'); } };
+  const { homeState, updates, refreshPets, pets } = loadPetRefresh('cat', {}, 800, {}, updater);
+  const session = { id: 'direct', tool: 'codex', state: 'working', since: Date.now() };
+  updates.setEnabled(true);
+  await updates.check();
+  refreshPets(() => [session]);
+  assert.equal(pets.get(session.id).session.state, 'working');
+  assert.equal(homeState().providers.find((provider) => provider.id === 'codex').sessions, 1);
+  assert.deepEqual(homeState().update, { status: 'error', lastCheckedAt: updates.snapshot().lastCheckedAt, availableVersion: null });
+  assert.ok(Number.isFinite(homeState().update.lastCheckedAt));
+});
 
 test('refresh removes disabled pets and Home drops cached session counts and usage', () => {
   const { refreshPets, pets, settings, homeState } = loadPetRefresh('cat', {});
@@ -391,18 +409,21 @@ test('arranged positions reopen separately and row changes close bubbles without
   assert.ok(current.pos.x >= 50 && current.pos.x < basket.pos.x);
 });
 
-test('old settings gain missing defaults and reset only changes display settings', () => {
+test('old settings gain missing defaults and reset restores display and update preferences', () => {
   const olderSettings = { homeSeen: true, animals: { claude: 'cat' }, providers: { codex: false }, bubbleOpacity: 40 };
   const oldPositions = { 'resting-basket': { x: 412, y: 187 } };
   const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
   assert.deepEqual({ ...homeState().settings }, {
-    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false,
+    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, autoUpdateCheck: true,
   });
   assert.equal(files.get('settings.json').homeSeen, true);
+  assert.equal(files.get('settings.json').autoUpdateCheck, true);
   const saved = [];
+  const enabled = [];
   const update = createHomeSettings({
     settings, saveSettings: (data) => { saved.push(data); return true; },
     setOpenAtLogin: () => assert.fail('reset cannot write the startup registration'),
+    setUpdateEnabled: (value) => enabled.push(value),
     refresh() {},
   });
   assert.ok(update('bubbleOpacity', 39));
@@ -410,15 +431,19 @@ test('old settings gain missing defaults and reset only changes display settings
   assert.ok(update('textSize', 'giant'));
   assert.ok(update('arrangeMode', 1));
   assert.ok(update('alwaysOnTop', 'false'));
+  assert.ok(update('autoUpdateCheck', 'false'));
   update('resetSettings', false);
   assert.equal(saved.length, 0);
   update('displayHours', 1);
   update('arrangeMode', true);
+  update('autoUpdateCheck', false);
   update('resetSettings', true);
-  assert.equal(saved.length, 3);
+  assert.equal(saved.length, 4);
+  assert.deepEqual(enabled, [false, true]);
   assert.equal(settings.bubbleOpacity, 88);
   assert.equal(settings.displayHours, 3);
   assert.equal(settings.arrangeMode, false);
+  assert.equal(settings.autoUpdateCheck, true);
   assert.deepEqual({ ...saved.at(-1).providers }, olderSettings.providers);
   assert.equal(saved.at(-1).animals.claude, 'cat');
   assert.deepEqual(files.get('positions.json'), oldPositions);

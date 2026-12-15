@@ -12,7 +12,10 @@
     "demo": "electron . --demo",
     "test": "node --test",
     "assets": "electron scripts/assets.js && electron scripts/icon.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -26,6 +29,7 @@
     "productName": "Session Pet",
     "artifactName": "SessionPet-Setup-${version}.${ext}",
     "directories": { "output": "dist" },
+    "publish": { "provider": "github", "owner": "766min", "repo": "SessionPet" },
     "files": [
       "src/**", "assets/tray.png", "assets/icon.png", "assets/skins/*.png", "!assets/skins/*@4x.png", "assets/basket/*.png",
       "package.json", "LICENSE", "assets/LICENSE"

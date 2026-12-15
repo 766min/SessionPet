@@ -2,14 +2,19 @@ const { DISPLAY_DEFAULTS, validDisplaySetting } = require('../core/display-setti
 const Skins = require('../core/skins');
 const { takenAnimals, claimAnimal } = require('../core/animal-pick');
 
+const AUTO_UPDATE_DEFAULT = true;
+
 // activeIds() lists the LLMs that are switched on and found: only those hold an animal.
 function createHomeSettings({
   settings, providerIds, activeIds = () => providerIds, hookProviders, demo, configureHook,
   saveSettings, refresh, setOpenAtLogin, setHookPrompts, clearHookLogs,
+  setUpdateEnabled = () => {}, checkUpdateNow = () => null,
 }) {
   function commit(changes) {
     if (!saveSettings({ ...settings, ...changes })) return '앱 설정을 저장하지 못했어요. 쓰기 권한을 확인해 주세요.';
+    const previousUpdateCheck = settings.autoUpdateCheck;
     Object.assign(settings, changes);
+    if (settings.autoUpdateCheck !== previousUpdateCheck) setUpdateEnabled(settings.autoUpdateCheck);
     refresh();
     return null;
   }
@@ -22,7 +27,14 @@ function createHomeSettings({
 
   return (key, value) => {
     if (typeof key !== 'string') return null;
-    if (key === 'resetSettings') return value === true ? commit(DISPLAY_DEFAULTS) : null;
+    if (key === 'resetSettings') {
+      return value === true ? commit({ ...DISPLAY_DEFAULTS, autoUpdateCheck: AUTO_UPDATE_DEFAULT }) : null;
+    }
+    if (key === 'autoUpdateCheck') {
+      if (typeof value !== 'boolean') return '설정값이 올바르지 않아요.';
+      return settings[key] === value ? null : commit({ [key]: value });
+    }
+    if (key === 'checkUpdateNow') return value === true ? checkUpdateNow() : null;
     if (Object.hasOwn(DISPLAY_DEFAULTS, key)) {
       if (!validDisplaySetting(key, value)) return '설정값이 올바르지 않아요.';
       return settings[key] === value ? null : commit({ [key]: value });
@@ -67,4 +79,4 @@ function createHomeSettings({
   };
 }
 
-module.exports = { createHomeSettings };
+module.exports = { AUTO_UPDATE_DEFAULT, createHomeSettings };
