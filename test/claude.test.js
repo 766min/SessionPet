@@ -19,7 +19,9 @@ test('reads active work from the transcript and keeps parallel tools active unti
     pid: process.pid, sessionId: 'example', cwd: 'work', status: 'busy',
   }));
 
-  const append = (type, ...content) => fs.appendFileSync(log, JSON.stringify({ type, message: { content } }) + '\n');
+  const append = (type, ...content) => fs.appendFileSync(log, JSON.stringify({
+    type, entrypoint: 'claude-vscode', message: { content },
+  }) + '\n');
   const tool = (id, name, input = {}) => ({ type: 'tool_use', id, name, input });
   const result = (id) => ({ type: 'tool_result', tool_use_id: id, content: 'ok' });
   const current = () => readSessions()[0].current;
@@ -128,4 +130,63 @@ test('reads active work from the transcript and keeps parallel tools active unti
   assert.deepEqual(openbotOnly.map((s) => s.id), ['managed-live']);
   assert.ok(opens.includes(managedFile));
   assert.ok(!opens.includes(path.join(project, 'closed-session.jsonl')));
+});
+
+test('Claude-only history reads only a bounded prefix of unlisted OpenBot transcripts', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-claude-source-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const modulePath = require.resolve('../src/providers/claude');
+  delete require.cache[modulePath];
+  t.after(() => { delete require.cache[modulePath]; });
+  const { readSessions } = require(modulePath);
+
+  const project = path.join(home, '.claude', 'projects', 'work');
+  fs.mkdirSync(project, { recursive: true });
+  const timestamp = new Date().toISOString();
+  const line = (entrypoint, content) => JSON.stringify({
+    type: 'user', cwd: 'work', timestamp, entrypoint, message: { content },
+  }) + '\n';
+  const write = (id, body) => {
+    const file = path.join(project, id + '.jsonl');
+    fs.writeFileSync(file, body);
+    return file;
+  };
+  const managed = line('openbot', 'Synthetic request');
+  const padding = line(undefined, 'x'.repeat(2048));
+  const small = write('managed-small', managed + padding);
+  const large = write('managed-large', managed + padding.repeat(260));
+  const lateSource = write('managed-late', padding.repeat(260) + managed);
+  const unknown = write('older-unknown', padding);
+  write('direct', line('claude-vscode', 'Known Claude session'));
+
+  const openSync = fs.openSync;
+  const readSync = fs.readSync;
+  const opened = new Map();
+  const reads = new Map();
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    const fd = openSync(file, ...args);
+    opened.set(fd, file);
+    return fd;
+  });
+  t.mock.method(fs, 'readSync', (fd, buffer, offset, length, position) => {
+    const file = opened.get(fd);
+    if (!reads.has(file)) reads.set(file, []);
+    reads.get(file).push({ length, position });
+    return readSync(fd, buffer, offset, length, position);
+  });
+
+  const ids = () => readSessions({ includeHistory: true }).map(({ id }) => id);
+  const initialIds = ids();
+  for (const file of [small, large, lateSource, unknown]) {
+    const fileReads = reads.get(file);
+    assert.ok(fileReads?.length, 'source probe should run');
+    const limit = file === small || file === large ? 1024 : 16 * 1024;
+    assert.ok(fileReads.every(({ length, position }) => position + length <= limit),
+      path.basename(file) + ' must not reach the body read');
+  }
+  assert.deepEqual(initialIds, ['direct']);
+
+  fs.appendFileSync(unknown, line('claude-vscode', 'Source recorded on later event'));
+  assert.deepEqual(ids().sort(), ['direct', 'older-unknown']);
 });

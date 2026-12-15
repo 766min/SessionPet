@@ -10,6 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { StringDecoder } = require('node:string_decoder');
 const { RECENT_HISTORY_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 
@@ -17,6 +18,7 @@ const HOME = path.join(os.homedir(), '.claude');
 const SESS_DIR = path.join(HOME, 'sessions');
 const PROJ_DIR = path.join(HOME, 'projects');
 const TAIL_LIMIT = 512 * 1024; // first read of a big log: only the last 512 KB
+const SOURCE_SCAN_LIMIT = 16 * 1024;
 
 const logs = new Map(); // sessionId -> transcript cache
 
@@ -162,16 +164,31 @@ function apply(st, o) {
   }
 }
 
-function transcriptEntrypoint(lines) {
-  for (const line of lines) {
-    if (!line.includes('"entrypoint"')) continue;
-    try {
-      const event = JSON.parse(line);
-      if (!event.isSidechain && (event.type === 'user' || event.type === 'assistant') && event.entrypoint) {
-        return event.entrypoint;
+function transcriptEntrypoint(file, size) {
+  const limit = Math.min(size, SOURCE_SCAN_LIMIT);
+  if (!limit) return null;
+  const fd = fs.openSync(file, 'r');
+  const decoder = new StringDecoder('utf8');
+  const chunk = Buffer.alloc(1024);
+  let rest = '';
+  try {
+    for (let offset = 0; offset < limit;) {
+      const count = fs.readSync(fd, chunk, 0, Math.min(chunk.length, limit - offset), offset);
+      if (!count) break;
+      offset += count;
+      const lines = (rest + decoder.write(chunk.subarray(0, count))).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.includes('"entrypoint"')) continue;
+        try {
+          const event = JSON.parse(line);
+          if (!event.isSidechain && (event.type === 'user' || event.type === 'assistant')
+            && typeof event.entrypoint === 'string' && event.entrypoint) return event.entrypoint;
+        } catch {}
       }
-    } catch {}
-  }
+    }
+  } finally { fs.closeSync(fd); }
+  return null;
 }
 
 function readLog(sessionId, cwd, candidateFile, { skipManaged = false } = {}) {
@@ -184,18 +201,17 @@ function readLog(sessionId, cwd, candidateFile, { skipManaged = false } = {}) {
     st.skipFirst = st.offset > 0;
     logs.set(sessionId, st);
   }
-  let size;
-  try { size = fs.statSync(st.file).size; } catch { return st; }
-  if (skipManaged && !st.entrypoint && st.offset > 0 && !st.checkedEntrypoint) {
-    const fd = fs.openSync(st.file, 'r');
-    try {
-      const header = Buffer.alloc(Math.min(size, 16 * 1024));
-      const bytes = fs.readSync(fd, header, 0, header.length, 0);
-      st.entrypoint = transcriptEntrypoint(header.toString('utf8', 0, bytes).split('\n'));
-      st.checkedEntrypoint = true;
-    } finally { fs.closeSync(fd); }
+  let stat;
+  try { stat = fs.statSync(st.file); } catch { return skipManaged ? null : st; }
+  const { size, mtimeMs } = stat;
+  if (skipManaged) {
+    if (st.source?.size !== size || st.source?.mtimeMs !== mtimeMs) {
+      try { st.source = { size, mtimeMs, entrypoint: transcriptEntrypoint(st.file, size) }; }
+      catch { return null; }
+    }
+    // Missing provenance must not allow an unlisted OpenBot transcript to be read.
+    if (!st.source.entrypoint || st.source.entrypoint === 'openbot' || st.entrypoint === 'openbot') return null;
   }
-  if (skipManaged && st.entrypoint === 'openbot') return null;
   if (size < st.offset) { st.offset = 0; st.rest = ''; st.tokenMessages = null; }
   if (size > st.offset) {
     const fd = fs.openSync(st.file, 'r');
@@ -203,15 +219,9 @@ function readLog(sessionId, cwd, candidateFile, { skipManaged = false } = {}) {
     fs.readSync(fd, buf, 0, buf.length, st.offset);
     fs.closeSync(fd);
     const lines = (st.rest + buf.toString('utf8')).split('\n');
-    const rest = lines.pop();
+    st.rest = lines.pop();
     if (st.skipFirst) lines.shift();
-    if (skipManaged && !st.entrypoint) {
-      st.entrypoint = transcriptEntrypoint(lines);
-      // Keep the original offset so the OpenBot reader can pick up if enabled later.
-      if (st.entrypoint === 'openbot') return null;
-    }
     st.offset = size;
-    st.rest = rest;
     st.skipFirst = false;
     for (const line of lines) {
       if (!line.trim()) continue;
@@ -281,7 +291,8 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     if (isBot ? !includeOpenBot : !includeClaude) continue;
     const skipManaged = !includeOpenBot;
     const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged }) || {};
-    if (skipManaged && logs.get(s.sessionId)?.entrypoint === 'openbot') continue;
+    const cachedLog = logs.get(s.sessionId);
+    if (skipManaged && (cachedLog?.source?.entrypoint === 'openbot' || cachedLog?.entrypoint === 'openbot')) continue;
     const name = s.nameSource === 'user' ? s.name : null;
     const working = s.status === 'busy';
     // "waiting" = Claude stopped to ask the user something (permission, question, plan approval).
