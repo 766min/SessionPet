@@ -91,13 +91,13 @@
       li.querySelector('input').addEventListener('change', async (e) => {
         const result = await window.home.set('provider:' + p.id, e.target.checked);
         $('provider-error').textContent = result.error || '';
-        render(result);
+        renderIfState(result);
       });
       li.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', async () => {
         if (b.dataset.animal === p.animal || b.disabled) return;
         const result = await window.home.set('animal:' + p.id, b.dataset.animal);
         $('provider-error').textContent = result.error || '';
-        render(result);
+        renderIfState(result);
       }));
       ul.append(li);
     }
@@ -266,13 +266,13 @@
   });
   $('opt-hook-prompts').addEventListener('change', async (e) => {
     const result = await window.home.set('hookPrompts', e.target.checked);
-    render(result);
+    renderIfState(result);
     $('hook-result').textContent = result.error || '';
   });
   $('btn-clear-hook-logs').addEventListener('click', async () => {
     if (!window.confirm('Grok Build, Antigravity, Cursor의 Session Pet 훅 기록을 모두 지울까요? 도구의 원본 기록과 설정은 그대로예요.')) return;
     const result = await window.home.set('clearHookLogs', true);
-    render(result);
+    renderIfState(result);
     $('hook-result').textContent = result.error || 'Session Pet 훅 기록을 지웠어요.';
   });
   $('btn-reset').addEventListener('click', () => window.home.resetPositions());
