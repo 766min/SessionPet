@@ -122,11 +122,17 @@ function loadMain({ displays = [main, right], positions = {}, settings = {} } = 
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
       setIgnoreMouseEvents(value) { this.ignoring = value; }
-      showInactive() {}
+      // every call that could take or drop keyboard focus is counted (see the arrange-mode F8 test)
+      focusCalls = [];
+      showInactive() { this.focusCalls.push('showInactive'); }
+      show() { this.focusCalls.push('show'); }
+      hide() { this.focusCalls.push('hide'); }
+      focus() { this.focusCalls.push('focus'); }
+      blur() { this.focusCalls.push('blur'); }
       moveTop() {}
       loadFile() {}
       isDestroyed() { return false; }
-      destroy() {}
+      destroy() { this.focusCalls.push('destroy'); }
     },
   };
   const api = runInNewContext(readFileSync(filename, 'utf8') + `
@@ -310,6 +316,17 @@ test('arrange mode keeps cycling: a second F8 sends the row on to the next displ
   const seen = [];
   for (let i = 0; i < 3; i += 1) { f8(env, 'a'); refresh(); seen.push(where()); }
   assert.deepEqual(seen, [4, 7, 1]);
+});
+
+test('arrange mode: repeated F8 keeps the pressed window alive and never takes or drops focus itself', () => {
+  const { env, refresh } = start({ displays: [main, left, right], settings: { arrangeMode: true } });
+  const pressed = env.pets.get('a');
+  const win = pressed.win;
+  const before = [...win.focusCalls];
+  for (let i = 0; i < 3; i += 1) { f8(env, 'a'); refresh(); }
+  assert.equal(env.pets.get('a'), pressed, 'the same pet object stays');
+  assert.equal(env.pets.get('a').win, win, 'the window is not recreated');
+  assert.deepEqual([...win.focusCalls], before, 'no show, hide, focus, blur or destroy call after the first showInactive');
 });
 
 test('a missing reference display falls back to the primary display and comes back when it is plugged in', () => {
