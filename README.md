@@ -73,10 +73,14 @@ Below the header, each row has its label in a left column:
 Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel has one pet, which also tracks active delegated work when the directly assigned agents stop.
 
 Sessions waiting for you come first, then working ones, then resting ones.
-A session that rests for 20 minutes moves to the basket. The app hides any session after 3 hours without recorded activity.
+A session that rests for 20 minutes moves to the basket. By default the app hides any session after 3 hours without recorded activity; you can change this to 1 hour in the settings tab.
 A waiting session stays on the desktop until it resumes or expires.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
+
+## Settings tab
+
+Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), and an arrange mode that lines pets up along the bottom of the main monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
 
 ## Privacy
 
@@ -90,7 +94,7 @@ Session Pet keeps session data on your computer. It sends nothing over the netwo
 | Claude Code, Codex, OpenBot | `.git/HEAD` of each session's folder, for the branch name |
 | Grok Build, Antigravity, Cursor | Hook records in `%LOCALAPPDATA%/SessionPet/hooks` |
 
-Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. The handler stores session IDs, state, timestamps and short request text, folder, model and tool names. Turning off the card stops recording. Existing local records stay on disk, and the app displays up to 3 hours of recent activity from these integrations.
+Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. By default the handler records only what the pet needs: session IDs, state and timestamps. The first 400 characters of a new request are stored only if you turn on the request-text option in the settings tab. Turning off the card stops recording. The app deletes new records automatically 3 hours after their last activity, and records in the older format can be cleared in the settings tab. The 1 or 3 hour display setting only controls how long a session stays on screen, not how long records stay on disk.
 
 ## Develop
 
