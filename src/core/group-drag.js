@@ -24,9 +24,17 @@ function clampOffset(dx, dy, members, area, scale = DEFAULT_PET_SCALE) {
   return { dx: limit(dx, lowX, highX), dy: limit(dy, lowY, highY) };
 }
 
+// Whether one shared offset can put every member inside the area (the group is not wider or taller than the area).
+function fitsArea(members, area, scale = DEFAULT_PET_SCALE) {
+  if (!members.length) return true;
+  const { width, height } = petSize(scale);
+  const span = (key, size) => Math.max(...members.map((m) => m[key])) - Math.min(...members.map((m) => m[key])) + size;
+  return span('x', width) <= area.width && span('y', height) <= area.height;
+}
+
 function moveGroup(members, dx, dy, area, scale = DEFAULT_PET_SCALE) {
   const offset = clampOffset(dx, dy, members, area, scale);
   return members.map((m) => ({ id: m.id, x: m.x + offset.dx, y: m.y + offset.dy }));
 }
 
-module.exports = { pickMembers, clampOffset, moveGroup };
+module.exports = { pickMembers, clampOffset, moveGroup, fitsArea };

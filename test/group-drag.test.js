@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pickMembers, clampOffset, moveGroup } = require('../src/core/group-drag');
+const { pickMembers, clampOffset, moveGroup, fitsArea } = require('../src/core/group-drag');
 
 const area = { x: 0, y: 0, width: 1280, height: 800 };
 const item = (id, x, y, displayId = 1) => ({ id, pos: { x, y }, displayId });
@@ -55,4 +55,11 @@ test('the same group fits a lower display next to the first one and stops togeth
   const members = pickMembers('a', [item('a', 100, 300), item('b', 400, 500), item('basket', 1216, 724)]);
   const moved = moveGroup(members, 1300, 0, lower);
   assert.deepEqual(moved.map((m) => [m.x, m.y]), [[1388, 108], [1688, 308], [2504, 532]]);
+});
+
+test('a group fits an area only when it is not wider or taller than it', () => {
+  const members = pickMembers('a', [item('a', 100, 300), item('b', 400, 500)]);
+  assert.equal(fitsArea(members, { x: 0, y: 0, width: 1280, height: 800 }), true);
+  assert.equal(fitsArea(members, { x: 0, y: 0, width: 1280, height: 250 }), false);
+  assert.equal(fitsArea(members, { x: 0, y: 0, width: 300, height: 800 }), false);
 });

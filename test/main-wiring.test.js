@@ -491,14 +491,14 @@ test('restoring free placement after a display disconnect avoids overlap and pre
 // Two displays side by side; pets a and b and the basket stand on the left one, c on the right one.
 function loadShiftDrag(files = {}, rightHeight = 800) {
   const now = Date.now();
-  const main = loadPetRefresh('chick', { a: { x: 100, y: 300 }, b: { x: 400, y: 500 }, c: { x: 1500, y: 300 } }, 800, files);
+  const main = loadPetRefresh('chick', { a: { x: 100, y: 300 }, b: { x: 400, y: 500 }, c: { x: 1500, y: 300 }, d: { x: 1800, y: 400 } }, 800, files);
   const left = { id: 1, workArea: { x: 0, y: 0, width: 1280, height: 800 } };
   const right = { id: 2, workArea: { x: 1280, y: 0, width: 1280, height: rightHeight } };
   main.screen.getDisplayNearestPoint = (point) => (point.x >= 1280 ? right : left);
   main.screen.getAllDisplays = () => [left, right];
   main.screen.getPrimaryDisplay = () => left;
   const session = (id, state = 'working', minutesAgo = 0) => ({ id, tool: 'openbot', state, since: now - minutesAgo * 60_000 });
-  const list = [session('a'), session('b'), session('c'), session('rest', 'idle', 30)];
+  const list = [session('a'), session('b'), session('c'), session('d'), session('rest', 'idle', 30)];
   main.setSessions(list);
   main.refreshPets(() => list);
   for (const pet of main.pets.values()) { pet.win.webContents.id = pet.id; pet.win.webContents.emit('did-finish-load'); }
@@ -569,6 +569,27 @@ test('Shift-drag dropped on the next display saves the pets once and makes that 
   assert.equal(t.writes.length, 1);
   assert.equal(t.writes[0].a.x, t.pos('a').x);
   assert.equal(t.files.get('settings.json').referenceDisplay.id, 2);
+});
+
+test('Shift-drag does not enter a display that is too small for the whole group; it stays on the last display that fits', () => {
+  const t = loadShiftDrag({}, 300);
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 1300, y: 0 }, { x: 1500, y: 0 }], true);
+  for (const name of Object.keys(before)) {
+    const now = t.pos(name === 'basket' ? 'resting-basket' : name);
+    assert.equal(now.x < 1280, true, name);
+    assert.equal(now.x - t.pos('a').x, before[name].x - before.a.x, name);
+    assert.equal(now.y - t.pos('a').y, before[name].y - before.a.y, name);
+  }
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag inside a display other than the home display does not change the home display', () => {
+  const t = loadShiftDrag();
+  t.drag('c', [{ x: 40, y: 10 }], true);
+  assert.equal(t.pos('c').x, 1540);
+  assert.equal(t.pos('d').x, 1840);
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
 });
 
 test('Shift-drag that ends on the same display leaves the home display alone', () => {

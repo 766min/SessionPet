@@ -54,7 +54,7 @@ function registerPetMessages(ipcMain, { petOf, layout, getDrag, setDrag, cursorP
   ipcMain.on('drag-end', (event, moved) => {
     const drag = getDrag();
     if (!drag || petOf(event) !== drag.p) return;
-    if (moved && drag.group) savePlacements(drag.group.pets);
+    if (moved && drag.group) savePlacements(drag.group.pets, drag.group.startDisplayId);
     else if (moved) savePlacement(drag.p);
     setDrag(null);
     finishDrag(drag.p, Boolean(moved));

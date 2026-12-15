@@ -13,7 +13,7 @@ const { readDesktopSessions, readPlanLimits } = require('../providers');
 const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
-const { pickMembers, moveGroup } = require('../core/group-drag');
+const { pickMembers, moveGroup, fitsArea } = require('../core/group-drag');
 const {
   HOOK_PROVIDERS, configPath, hookEnabled, configureHook,
   updateHookScript, hookPromptsEnabled, setHookPrompts,
@@ -637,6 +637,9 @@ function connectMessages() {
       const members = pickMembers(held.id, items);
       if (members.length < 2) return null;
       const group = members.map(({ id }) => pets.get(id));
+      const startDisplayId = items.find((item) => item.id === held.id).displayId;
+      // The display the group may stand on right now: the one under the dragged pet, if the whole group fits there.
+      let stand = items.find((item) => item.id === held.id).area;
       // Only the chosen windows stop their animation; their window follows the final spot right away.
       for (const pet of group) {
         const motion = motions.get(pet);
@@ -650,6 +653,7 @@ function connectMessages() {
       let closed = false;
       return {
         get pets() { return alive(); },
+        startDisplayId,
         move: (dx, dy) => {
           const live = alive();
           if (!closed) {
@@ -662,18 +666,21 @@ function connectMessages() {
           // and the whole group stops at that display's edge. Edge limits use only the members still alive.
           const start = members[0];
           const { width, height } = cat();
-          const area = screen.getDisplayNearestPoint({ x: Math.round(start.x + dx + width / 2), y: Math.round(start.y + dy + height / 2) }).workArea;
-          return moveGroup(members.filter(({ id }) => byId.has(id)), dx, dy, area, settings.petScale)
+          const liveMembers = members.filter(({ id }) => byId.has(id));
+          const under = screen.getDisplayNearestPoint({ x: Math.round(start.x + dx + width / 2), y: Math.round(start.y + dy + height / 2) }).workArea;
+          // A display the group does not fit on cannot take it: the group keeps to the last display that could.
+          if (fitsArea(liveMembers, under, settings.petScale)) stand = under;
+          return moveGroup(liveMembers, dx, dy, stand, settings.petScale)
             .map((next) => ({ ...next, pet: byId.get(next.id) }));
         },
       };
     },
-    savePlacements: (list) => {
+    savePlacements: (list, startDisplayId) => {
       if (appliedArrangeMode) return;
       // Dropped on another display: the pets now live there (like F8), so rows, new pets and the basket do not go back.
       const { width, height } = cat();
       const target = list[0] && screen.getDisplayNearestPoint({ x: Math.round(list[0].pos.x + width / 2), y: Math.round(list[0].pos.y + height / 2) });
-      if (target && target.id !== referenceDisplay().id) {
+      if (target && target.id !== startDisplayId) {
         settings.referenceDisplay = referenceOf(target);
         if (!DEMO && !SHOT) save(cfgFile(), settings);
       }
