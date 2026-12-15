@@ -126,13 +126,21 @@ function freeSpot(taken) {
   return first;
 }
 
-function freePlacement(id, taken) {
+function freePlacement(id, taken, visible = []) {
   const fallbackBasket = basketPosition(screen.getPrimaryDisplay().workArea);
   const saved = savedSpot(id);
   const spot = saved && clampCat(saved);
   if (id === BASKET_ID) return spot || fallbackBasket;
+  if (spot && sameSpot(spot, saved)) return spot;
   const basket = savedSpot(BASKET_ID);
   const reserved = [...taken, basket ? clampCat(basket) : fallbackBasket];
+  if (spot) {
+    // A pet displaced by a display change must also avoid saved spots restored later.
+    for (const other of visible) {
+      const savedOther = savedSpot(other.id);
+      if (savedOther && sameSpot(clampCat(savedOther), savedOther)) reserved.push(savedOther);
+    }
+  }
   return spot && !reserved.some((other) => overlaps(other, spot)) ? spot : freeSpot(reserved);
 }
 
@@ -355,7 +363,7 @@ function refreshPets(readSessions) {
     const yieldCorner = !arranged && existing && basket && existing !== basket
       && firstBasket && overlaps(existing.pos, basket.pos);
     const target = targets?.[s.id] ?? ((transition || !existing || yieldCorner)
-      ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos))
+      ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos), visible)
       : null);
     const pet = existing || createPet(s, target);
     if (existing && target) {

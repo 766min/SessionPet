@@ -446,8 +446,34 @@ test('an arranged pet stays on screen during a drag when a waiting session takes
   assert.ok(main.pets.has(waiting.id));
 });
 
+for (const arrangeMode of [false, true]) {
+  test(`a saved overlap with the basket survives ${arrangeMode ? 'turning off arrangement' : 'free-mode startup'}`, () => {
+    // QA's screen coordinates converted to Electron coordinates at 150% scaling.
+    const free = { pet: { x: 368, y: 613 }, 'resting-basket': { x: 345, y: 568 } };
+    const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode } });
+    const list = [
+      { id: 'pet', state: 'working', since: main.clock.now, tool: 'openbot' },
+      { id: 'resting', state: 'idle', since: main.clock.now - 30 * 60_000, tool: 'openbot' },
+    ];
+    const refresh = () => main.refreshPets(() => list);
+    refresh();
+    if (arrangeMode) {
+      assert.notEqual(main.pets.get('pet').pos.x, free.pet.x);
+      main.settings.arrangeMode = false;
+      refresh();
+    }
+    main.flush();
+    for (const [id, spot] of Object.entries(free)) {
+      const { x, y } = main.files.get('positions.json')[id];
+      assert.deepEqual({ x, y }, spot);
+    }
+    assert.deepEqual({ ...main.pets.get('pet').pos }, free.pet);
+    assert.deepEqual({ ...main.pets.get('resting-basket').pos }, free['resting-basket']);
+  });
+}
+
 test('restoring free placement after a display disconnect avoids overlap and preserves stored coordinates', () => {
-  const free = { one: { x: -400, y: 400 }, two: { x: -300, y: 400 } };
+  const free = { one: { x: -400, y: 400 }, two: { x: -300, y: 400 }, onScreen: { x: 0, y: 400 } };
   const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode: true } });
   const { overlaps } = require('../src/core/pet-placement');
   const list = Object.keys(free).map((id) => ({ id, state: 'working', since: main.clock.now, tool: 'openbot' }));
@@ -456,5 +482,8 @@ test('restoring free placement after a display disconnect avoids overlap and pre
   main.refreshPets(() => list);
   main.flush();
   assert.equal(overlaps(main.pets.get('one').pos, main.pets.get('two').pos), false);
+  assert.deepEqual({ ...main.pets.get('onScreen').pos }, free.onScreen);
+  assert.equal(overlaps(main.pets.get('one').pos, main.pets.get('onScreen').pos), false);
+  assert.equal(overlaps(main.pets.get('two').pos, main.pets.get('onScreen').pos), false);
   assert.deepEqual(main.files.get('positions.json'), free);
 });
