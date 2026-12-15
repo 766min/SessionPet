@@ -145,23 +145,46 @@ function apply(st, o, t) {
   }
 }
 
-function read(file) {
+function sessionMeta(file, size) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const chunks = [];
+      const scanLimit = Math.min(size, 64 * 1024);
+      for (let offset = 0; offset < scanLimit;) {
+        const chunk = Buffer.alloc(Math.min(1024, scanLimit - offset));
+        const count = fs.readSync(fd, chunk, 0, chunk.length, offset);
+        if (!count) break;
+        const newline = chunk.subarray(0, count).indexOf(10);
+        chunks.push(chunk.subarray(0, newline < 0 ? count : newline));
+        if (newline >= 0) break;
+        offset += count;
+      }
+      const meta = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      return meta.type === 'session_meta' ? meta : null;
+    } finally { fs.closeSync(fd); }
+  } catch { return null; }
+}
+
+function selected(state, includeCodex, includeOpenBot) {
+  return state.originator === 'openbot' ? includeOpenBot : includeCodex;
+}
+
+function read(file, includeCodex, includeOpenBot) {
   let st = files.get(file);
   let size;
   try { size = fs.statSync(file).size; } catch { return null; }
   if (!st) {
     st = { file, offset: 0, rest: '', steps: [], working: false, since: 0 };
-    // session_meta is the first line; then read only the tail of big logs
-    try {
-      const fd = fs.openSync(file, 'r'); const b = Buffer.alloc(Math.min(size, 65536));
-      fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
-      const first = b.toString('utf8').split('\n')[0];
-      const o = JSON.parse(first); apply(st, o, Date.parse(o.timestamp));
-    } catch {}
+    // Classify from the first line before reading the transcript body.
+    const meta = sessionMeta(file, size);
+    if (meta) apply(st, meta, Date.parse(meta.timestamp));
+    else if (!includeCodex || !includeOpenBot) return null;
     st.offset = Math.max(0, size - TAIL); st.skipFirst = st.offset > 0;
     files.set(file, st);
   }
-  if (st.subagent) return null;
+  if (st.subagent || !selected(st, includeCodex, includeOpenBot)
+    || (!st.id && (!includeCodex || !includeOpenBot))) return null;
   if (size > st.offset) {
     const fd = fs.openSync(file, 'r'); const buf = Buffer.alloc(size - st.offset);
     fs.readSync(fd, buf, 0, buf.length, st.offset); fs.closeSync(fd);
@@ -235,11 +258,14 @@ function progressOf(plan) {
   return { done, total: plan.length, current: cur ? short(cur.text, 50) : null };
 }
 
-function readCodexSessions() {
-  const names = threadNames(), now = Date.now(), out = [];
+function readCodexSessions({ includeCodex = true, includeOpenBot = true } = {}) {
+  if (!includeCodex && !includeOpenBot) return [];
+  const now = Date.now(), out = [];
+  let names;
   for (const [full, mtime] of recentFiles()) {
-    const st = read(full);
-    if (!st || !st.id) continue;
+    const st = read(full, includeCodex, includeOpenBot);
+    if (!st?.id || !selected(st, includeCodex, includeOpenBot)) continue;
+    names ??= threadNames();
     const working = st.working && now - (st.lastActivity || mtime) < STALE_MIN * 60000;
     const waitingSince = st.working ? st.inputRequests?.values().next().value : null;
     const isBot = st.originator === 'openbot';
@@ -297,9 +323,17 @@ function limitsInFile(file) {
   return raw;
 }
 
-function readCodexLimits(now = Date.now()) {
-  const list = [...recentFiles()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+function readCodexLimits(now = Date.now(), { includeOpenBot = true } = {}) {
+  const list = [...recentFiles()].sort((a, b) => b[1] - a[1]);
+  let checked = 0;
   for (const [file] of list) {
+    if (!includeOpenBot) {
+      try {
+        const meta = sessionMeta(file, fs.statSync(file).size);
+        if (!meta || meta.payload?.originator === 'openbot') continue;
+      } catch { continue; }
+    }
+    if (checked++ >= 10) break;
     const raw = limitsInFile(file);
     if (raw) return normalizeLimits(raw, now);
   }

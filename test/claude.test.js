@@ -108,4 +108,24 @@ test('reads active work from the transcript and keeps parallel tools active unti
     { visible: [waiting], resting: [] });
   assert.deepEqual(partitionSessions([waiting], expiry, () => false),
     { visible: [], resting: [] });
+
+  const managedFile = path.join(project, 'managed-live.jsonl');
+  closed('managed-live', 'openbot');
+  fs.writeFileSync(path.join(claude, 'sessions', '1.json'), JSON.stringify({
+    pid: process.pid, sessionId: 'managed-live', cwd: 'work', entrypoint: 'openbot', status: 'busy',
+  }));
+  const opens = [], openSync = fs.openSync;
+  t.mock.method(fs, 'openSync', (file, ...args) => {
+    opens.push(file);
+    return openSync(file, ...args);
+  });
+  const directOnly = readSessions({ includeHistory: true });
+  assert.ok(directOnly.every((s) => s.tool === 'claude-code'));
+  assert.ok(!opens.includes(managedFile));
+  opens.length = 0;
+  fs.appendFileSync(path.join(project, 'closed-session.jsonl'), '\n');
+  const openbotOnly = readSessions({ includeClaude: false, includeOpenBot: true, includeHistory: true });
+  assert.deepEqual(openbotOnly.map((s) => s.id), ['managed-live']);
+  assert.ok(opens.includes(managedFile));
+  assert.ok(!opens.includes(path.join(project, 'closed-session.jsonl')));
 });

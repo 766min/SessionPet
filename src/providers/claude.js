@@ -162,7 +162,19 @@ function apply(st, o) {
   }
 }
 
-function readLog(sessionId, cwd, candidateFile) {
+function transcriptEntrypoint(lines) {
+  for (const line of lines) {
+    if (!line.includes('"entrypoint"')) continue;
+    try {
+      const event = JSON.parse(line);
+      if (!event.isSidechain && (event.type === 'user' || event.type === 'assistant') && event.entrypoint) {
+        return event.entrypoint;
+      }
+    } catch {}
+  }
+}
+
+function readLog(sessionId, cwd, candidateFile, { skipManaged = false } = {}) {
   let st = logs.get(sessionId);
   if (!st) {
     const file = candidateFile || findLog(sessionId, cwd);
@@ -174,16 +186,33 @@ function readLog(sessionId, cwd, candidateFile) {
   }
   let size;
   try { size = fs.statSync(st.file).size; } catch { return st; }
+  if (skipManaged && !st.entrypoint && st.offset > 0 && !st.checkedEntrypoint) {
+    const fd = fs.openSync(st.file, 'r');
+    try {
+      const header = Buffer.alloc(Math.min(size, 16 * 1024));
+      const bytes = fs.readSync(fd, header, 0, header.length, 0);
+      st.entrypoint = transcriptEntrypoint(header.toString('utf8', 0, bytes).split('\n'));
+      st.checkedEntrypoint = true;
+    } finally { fs.closeSync(fd); }
+  }
+  if (skipManaged && st.entrypoint === 'openbot') return null;
   if (size < st.offset) { st.offset = 0; st.rest = ''; st.tokenMessages = null; }
   if (size > st.offset) {
     const fd = fs.openSync(st.file, 'r');
     const buf = Buffer.alloc(size - st.offset);
     fs.readSync(fd, buf, 0, buf.length, st.offset);
     fs.closeSync(fd);
-    st.offset = size;
     const lines = (st.rest + buf.toString('utf8')).split('\n');
-    st.rest = lines.pop();
-    if (st.skipFirst) { lines.shift(); st.skipFirst = false; }
+    const rest = lines.pop();
+    if (st.skipFirst) lines.shift();
+    if (skipManaged && !st.entrypoint) {
+      st.entrypoint = transcriptEntrypoint(lines);
+      // Keep the original offset so the OpenBot reader can pick up if enabled later.
+      if (st.entrypoint === 'openbot') return null;
+    }
+    st.offset = size;
+    st.rest = rest;
+    st.skipFirst = false;
     for (const line of lines) {
       if (!line.trim()) continue;
       try { apply(st, JSON.parse(line)); } catch {}
@@ -237,17 +266,22 @@ function recentTranscripts(now) {
   return history;
 }
 
-function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
+function readSessions({ includeClaude = true, includeOpenBot = false, includeHistory = false } = {}) {
+  if (!includeClaude && !includeOpenBot) return [];
   let files = [];
   try { files = fs.readdirSync(SESS_DIR).filter((f) => /^\d+\.json$/.test(f)); } catch {}
-  const out = [], seen = new Set();
+  const out = [], seen = new Set(), managed = new Set();
   for (const f of files) {
     let s;
     try { s = JSON.parse(fs.readFileSync(path.join(SESS_DIR, f), 'utf8')); } catch { continue; }
-    if (!s.sessionId || !Number.isInteger(s.pid) || s.pid <= 0 || !alive(s.pid) || seen.has(s.sessionId)) continue;
+    if (s?.entrypoint === 'openbot') managed.add(s.sessionId);
+    if (!s?.sessionId || !Number.isInteger(s.pid) || s.pid <= 0 || !alive(s.pid) || seen.has(s.sessionId)) continue;
     seen.add(s.sessionId);
-    if (!includeOpenBot && s.entrypoint === 'openbot') continue;
-    const st = readLog(s.sessionId, s.cwd || '') || {};
+    const isBot = s.entrypoint === 'openbot';
+    if (isBot ? !includeOpenBot : !includeClaude) continue;
+    const skipManaged = !includeOpenBot;
+    const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged }) || {};
+    if (skipManaged && logs.get(s.sessionId)?.entrypoint === 'openbot') continue;
     const name = s.nameSource === 'user' ? s.name : null;
     const working = s.status === 'busy';
     // "waiting" = Claude stopped to ask the user something (permission, question, plan approval).
@@ -260,7 +294,7 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
     const current = working ? ([...(st.pendingTools?.values() || [])].at(-1) || st.cur || { kind: '생각', text: 'Thinking' }) : null;
     out.push({
       id: s.sessionId,
-      tool: s.entrypoint === 'openbot' ? 'openbot' : 'claude-code',
+      tool: isBot ? 'openbot' : 'claude-code',
       title: short(name || st.title || s.name || st.prompt || path.basename(s.cwd || ''), 40),
       project: path.basename(s.cwd || ''),
       cwd: s.cwd,
@@ -280,11 +314,11 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       tokens: tokensOf(st.tokenMessages),
     });
   }
-  if (includeHistory) {
+  if (includeClaude && includeHistory) {
     for (const { id, full, mtimeMs } of recentTranscripts(Date.now())) {
-      if (seen.has(id)) continue;
+      if (seen.has(id) || managed.has(id)) continue;
       let st;
-      try { st = readLog(id, '', full); } catch { continue; }
+      try { st = readLog(id, '', full, { skipManaged: !includeOpenBot }); } catch { continue; }
       if (!st?.cwd || st.entrypoint === 'openbot') continue;
       const since = st.lastActivity || mtimeMs;
       out.push({ id, tool: 'claude-code', title: short(st.title || st.prompt || path.basename(st.cwd), 40),

@@ -12,7 +12,11 @@ const { readDesktopSessions, readPlanLimits } = require('../providers');
 const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
-const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('../providers/hooks/setup');
+const {
+  HOOK_PROVIDERS, configPath, hookEnabled, configureHook,
+  updateHookScript, hookPromptsEnabled, setHookPrompts,
+} = require('../providers/hooks/setup');
+const { cleanHookLogs } = require('../providers/hooks/reader');
 const { isRecentSession, partitionSessions, REST_AFTER_MS } = require('../core/session-policy');
 
 const DEMO = process.argv.includes('--demo');
@@ -47,6 +51,7 @@ const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
 let homeWin = null, lastAll = [];
+let hookSetupError = null, lastHookCleanup = 0;
 const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : settings.providers[id] !== false;
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
 const found = (p) => fs.existsSync(p.probe(p.dir()));
@@ -175,14 +180,20 @@ function demoStory(now, m) {
   ];
 }
 
-const tick = () => refreshPets(DEMO ? demoSessions : readDesktopSessions);
+function tick() {
+  if (!DEMO && !SHOT && Date.now() - lastHookCleanup >= 60_000) {
+    lastHookCleanup = Date.now();
+    try { cleanHookLogs({ now: lastHookCleanup }); } catch { /* Retry on the next maintenance pass. */ }
+  }
+  refreshPets(DEMO ? demoSessions : readDesktopSessions);
+}
 
 function refreshPets(readSessions) {
   let list;
   const now = Date.now();
-  try { list = readSessions(); } catch { list = []; }
-  lastAll = list.filter((s) => isRecentSession(s, now));
-  list = lastAll.filter((s) => enabled(s.tool))
+  try { list = readSessions({ enabled, includeHookPrompts: !DEMO && hookPromptsEnabled() }); } catch { list = []; }
+  lastAll = list.filter((s) => enabled(s.tool) && isRecentSession(s, now));
+  list = lastAll
     .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
   const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
   const { visible, resting } = partitionSessions(list, now, (id) => pets.get(id)?.open || drag?.p.id === id);
@@ -247,13 +258,18 @@ function resetPositions() {
 }
 
 function homeState(error = null) {
-  const limits = DEMO ? {} : readPlanLimits();
+  const limits = DEMO ? {} : readPlanLimits(Date.now(), {
+    includeCodex: enabled('codex'), includeOpenBot: enabled('openbot'),
+  });
   const active = activeIds();
   return {
     error,
     version: app.getVersion(),
     packaged: app.isPackaged,
     openAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
+    hookPrompts: !DEMO && !SHOT && hookPromptsEnabled(),
+    hookControlsDisabled: Boolean(DEMO || SHOT),
+    hookSetupError,
     providers: PROVIDERS.map((p) => {
       const dir = p.dir(), mine = lastAll.filter((s) => s.tool === p.id), animal = animalOf(p.id);
       return {
@@ -313,6 +329,11 @@ function restoreSettings() {
   settings = Object.assign(settings, saved);
   settings.providers = settings.providers || {};
   settings.animals = settings.animals && typeof settings.animals === 'object' ? settings.animals : {};
+  if (!DEMO && !SHOT && Object.keys(HOOK_PROVIDERS).some((id) => hookEnabled(id))) {
+    try { updateHookScript(); } catch {
+      hookSetupError = '기존 훅을 업데이트하지 못했어요. 짧은 요청 내용이 계속 저장될 수 있으니 연결을 끄고 앱의 쓰기 권한을 확인해 주세요.';
+    }
+  }
   // older settings could give two LLMs the same animal: keep the latest pick, move the other one
   const settled = settleAnimals(activeIds(), settings.animals);
   if (JSON.stringify(settled) !== JSON.stringify(settings.animals)) { settings.animals = settled; save(cfgFile(), settings); }
@@ -336,6 +357,15 @@ function prepareTray() {
 function connectMessages() {
   const update = createHomeSettings({
     settings, providerIds, activeIds, hookProviders: HOOK_PROVIDERS, demo: DEMO, configureHook,
+    setHookPrompts: (value) => {
+      if (SHOT) throw new Error('Hook settings are disabled in screenshot mode');
+      if (hookSetupError) { updateHookScript(); hookSetupError = null; }
+      setHookPrompts(value);
+    },
+    clearHookLogs: () => {
+      if (SHOT) throw new Error('Hook settings are disabled in screenshot mode');
+      cleanHookLogs({ clear: true });
+    },
     saveSettings: (next) => save(cfgFile(), next),
     refresh: tick,
     setOpenAtLogin: (openAtLogin) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin }); },

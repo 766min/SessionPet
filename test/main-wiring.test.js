@@ -14,7 +14,7 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800) {
   const requireMain = createRequire(filename);
   const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
   const electron = {
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.' },
+    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test' },
     screen: { getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
     BrowserWindow: class {
       webContents = Object.assign(new EventEmitter(), { send() {} });
@@ -29,16 +29,41 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800) {
   return runInNewContext(readFileSync(filename, 'utf8') + `
     settings.animals.openbot = animal;
     positions = savedPositions;
-    ({ refreshPets, resetPositions, pets });
+    ({ refreshPets, resetPositions, pets, settings, homeState });
   `, {
-    animal, savedPositions, __dirname: dirname(filename), process: { argv: [] },
+    animal, savedPositions, __dirname: dirname(filename), process: { argv: [], env: {} },
     require: (id) => {
       if (id === 'electron') return electron;
-      if (id === 'fs') return { writeFileSync() {}, renameSync() {} };
+      if (id === 'fs') return { writeFileSync() {}, renameSync() {}, existsSync: () => true };
+      if (id === '../providers') return {
+        readPlanLimits: (_now, { includeCodex }) => ({ codex: includeCodex ? { plan: 'test' } : null }),
+      };
+      if (id === '../providers/hooks/setup') return {
+        ...requireMain(id), hookEnabled: () => false, hookPromptsEnabled: () => false,
+      };
       return requireMain(id);
     },
   }, { filename });
 }
+
+test('refresh removes disabled pets and Home drops cached session counts and usage', () => {
+  const { refreshPets, pets, settings, homeState } = loadPetRefresh('cat', {});
+  const session = { id: 'direct', tool: 'codex', state: 'working', since: Date.now() };
+  const staleReader = ({ enabled }) => {
+    assert.equal(enabled('codex'), settings.providers.codex !== false);
+    return [session];
+  };
+  const codex = () => homeState().providers.find((provider) => provider.id === 'codex');
+  refreshPets(staleReader);
+  assert.equal(pets.has(session.id), true);
+  assert.equal(codex().sessions, 1);
+  assert.equal(codex().limits.plan, 'test');
+  settings.providers.codex = false;
+  refreshPets(staleReader);
+  assert.equal(pets.has(session.id), false);
+  assert.equal(codex().sessions, 0);
+  assert.equal(codex().limits, null);
+});
 
 for (const [animal, first, second, third] of [
   ['chick', 'yellow', 'shell', 'fluffy'],
