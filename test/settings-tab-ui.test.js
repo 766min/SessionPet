@@ -35,3 +35,11 @@ test('a rejected settings request never reaches render() as a state', () => {
   assert.match(js, /function renderIfState\(result\) \{ if \(result && Array\.isArray\(result\.providers\)\) render\(result\); \}/);
   assert.ok(!/^\s*render\(result\);/m.test(js), 'handlers must go through renderIfState');
 });
+
+test('the home screen no longer shows any plan limit line', () => {
+  const js = read('src/renderer/home/home.js');
+  const css = read('src/renderer/home/home.css');
+  assert.ok(!/한도|PLAN_TOOLS|limitsHTML|p\.limits/.test(js), 'home.js has no limit rendering');
+  assert.ok(!/\.lims|\.lim\b|\.lb\b/.test(css), 'home.css has no limit styles');
+  assert.ok(!/한도/.test(read('src/renderer/home/home.html')));
+});
