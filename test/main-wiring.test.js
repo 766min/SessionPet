@@ -578,3 +578,49 @@ test('Shift does not group pets while arrange mode is on', () => {
   t.drag('a', [{ x: 25, y: 10 }], true, false);
   assert.deepEqual([t.pos('b'), t.pos('c'), t.pos('resting-basket')], [before.b, before.c, before.basket]);
 });
+
+test('a pet that leaves during a Shift-drag drops out of the group without an error', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'a' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  t.refreshPets(() => list(['a', 'c']));
+  assert.ok(!t.pets.has('b'));
+  assert.doesNotThrow(() => t.ipc.emit('drag-move', event, { x: -30, y: 0 }));
+  assert.equal(t.pos('a').x, 70);
+  t.writes.length = 0;
+  assert.doesNotThrow(() => t.ipc.emit('drag-end', event, true));
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 70);
+});
+
+test('a new window with the same id is not moved or saved by the old group', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'a' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  const old = t.pets.get('b');
+  t.refreshPets(() => list(['a', 'c']));
+  t.refreshPets(() => list(['a', 'b', 'c']));
+  const fresh = t.pets.get('b');
+  assert.notEqual(fresh, old);
+  const spot = { ...fresh.pos };
+  t.ipc.emit('drag-move', event, { x: -30, y: 0 });
+  assert.equal(fresh.pos.x, spot.x);
+  assert.equal(fresh.pos.y, spot.y);
+  t.writes.length = 0;
+  t.ipc.emit('drag-end', event, true);
+  assert.equal(t.writes[0].b.x, spot.x);
+});
+
+test('starting a Shift-drag leaves the windows of the other display untouched', () => {
+  const t = loadShiftDrag();
+  const bounds = [];
+  t.pets.get('c').win.setBounds = (next) => bounds.push(next);
+  t.drag('a', [{ x: -20, y: 0 }], true);
+  assert.deepEqual(bounds, []);
+});

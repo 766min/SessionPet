@@ -572,28 +572,38 @@ function connectMessages() {
     startGroup: (held) => {
       if (appliedArrangeMode || settings.arrangeMode) return null;
       const { width, height } = cat();
-      const ready = [...pets.values()].filter((pet) => pet.ready);
-      const items = ready.map((pet) => {
-        const motion = motions.get(pet);
-        if (motion) pet.pos = motion.to;
-        motions.delete(pet);
-        const display = screen.getDisplayNearestPoint({ x: Math.round(pet.pos.x + width / 2), y: Math.round(pet.pos.y + height / 2) });
-        return { id: pet.id, pos: { ...pet.pos }, displayId: display.id, area: display.workArea };
+      const items = [...pets.values()].filter((pet) => pet.ready).map((pet) => {
+        const pos = motions.get(pet)?.to ?? pet.pos;
+        const display = screen.getDisplayNearestPoint({ x: Math.round(pos.x + width / 2), y: Math.round(pos.y + height / 2) });
+        return { id: pet.id, pos: { ...pos }, displayId: display.id, area: display.workArea };
       });
       const members = pickMembers(held.id, items);
       if (members.length < 2) return null;
       const area = items.find((item) => item.id === held.id).area;
       const group = members.map(({ id }) => pets.get(id));
+      // Only the chosen windows stop their animation; their window follows the final spot right away.
+      for (const pet of group) {
+        const motion = motions.get(pet);
+        if (!motion) continue;
+        motions.delete(pet);
+        pet.pos = motion.to;
+        layout(pet);
+      }
+      // A pet that leaves during the drag (rests in the basket, session ends) or is replaced by a new window drops out of the group.
+      const alive = () => group.filter((pet) => pets.get(pet.id) === pet && !pet.win.isDestroyed());
       let closed = false;
       return {
-        pets: group,
+        get pets() { return alive(); },
         move: (dx, dy) => {
+          const live = alive();
           if (!closed) {
             closed = true;
             // Other pets' open bubbles would drag a big window around.
-            for (const pet of group) if (pet !== held && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); }
+            for (const pet of live) if (pet !== held && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); }
           }
-          return moveGroup(members, dx, dy, area, settings.petScale).map((next) => ({ ...next, pet: pets.get(next.id) }));
+          const byId = new Map(live.map((pet) => [pet.id, pet]));
+          return moveGroup(members, dx, dy, area, settings.petScale)
+            .filter((next) => byId.has(next.id)).map((next) => ({ ...next, pet: byId.get(next.id) }));
         },
       };
     },
