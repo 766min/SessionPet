@@ -78,9 +78,16 @@ A waiting session stays on the desktop until it resumes or expires.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
 
+## Moving pets
+
+- **Drag**: drag one pet anywhere. It remembers its spot.
+- **Shift + drag**: hold Shift while dragging a pet and every pet and the basket on the same monitor move together, keeping their spacing. Drag onto the next monitor and the whole group follows it; the group stops together at that monitor's edge. In arrange mode Shift + drag works like a normal drag.
+- **F8**: click a pet or the basket once, then press F8. All pets and the basket move to the next monitor (left to right, then back to the first). F8 is read only while a pet window has the keyboard focus, so it is ignored while you use another app. In arrange mode the row stands along the bottom of the new monitor.
+- The monitor you moved to (by F8 or by dropping a Shift group there) is remembered as the home monitor. Arrange mode, new pets and the basket use it. If it is not connected, the primary monitor is used until it returns.
+
 ## Settings tab
 
-Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), and an arrange mode that lines pets up along the bottom of the main monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
+Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), and pet size (75-200% in 25% steps, default 100%; it scales pets, status emoji and the basket, not the bubble), and an arrange mode that lines pets up along the bottom of the home monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
 
 ## Privacy
 
