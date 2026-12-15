@@ -236,3 +236,26 @@ test('Claude-only history reads only a bounded prefix of unlisted OpenBot transc
   fs.appendFileSync(unknown, line('claude-vscode', 'Source recorded on later event'));
   assert.deepEqual(ids().sort(), ['direct', 'older-unknown']);
 });
+
+test('Claude history honors 59 and 61 minutes even while the file scan is cached', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-claude-age-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  delete require.cache[require.resolve('../src/providers/claude')];
+  const { readSessions } = require('../src/providers/claude');
+  const project = path.join(home, '.claude', 'projects', 'work');
+  fs.mkdirSync(project, { recursive: true });
+  const now = Date.now();
+  for (const minutes of [59, 61]) {
+    const date = new Date(now - minutes * 60_000);
+    const log = path.join(project, `log-${minutes}.jsonl`);
+    fs.writeFileSync(log, JSON.stringify({
+      cwd: 'work', entrypoint: 'cli', timestamp: date.toISOString(),
+      type: 'user', message: { content: 'Recent conversation' },
+    }) + '\n');
+    fs.utimesSync(log, date, date);
+  }
+  const read = (hours) => readSessions({ includeHistory: true, now, historyMs: hours * 3_600_000 }).map((s) => s.id);
+  assert.deepEqual(read(1), ['log-59']);
+  assert.deepEqual(read(3), ['log-59', 'log-61']);
+});

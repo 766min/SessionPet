@@ -63,6 +63,15 @@ test('OpenBot owns session identity and activity state even when Codex supplies 
   assert.equal(readOpenBotSessions(providers, file)[0]?.state, 'idle');
   db.exec("UPDATE projection_threads SET active_turn_id = 'turn'; UPDATE projection_turns SET status = 'running'; INSERT INTO projection_agent_threads VALUES ('chat','2026-12-07')");
   assert.deepEqual(readOpenBotSessions(providers, file), []);
+  db.exec('UPDATE projection_agent_threads SET archived_at = NULL');
+  const boundary = Date.now();
+  for (const minutes of [59, 61]) {
+    const stamp = new Date(boundary - minutes * 60_000).toISOString();
+    db.prepare('UPDATE projection_turns SET started_at = ?').run(stamp);
+    db.prepare("UPDATE projection_thread_messages SET message_json = json_set(message_json, '$.createdAt', ?)").run(stamp);
+    assert.equal(readOpenBotSessions([], file, { now: boundary, historyMs: 3_600_000 }).length, minutes === 59 ? 1 : 0);
+    assert.equal(readOpenBotSessions([], file, { now: boundary, historyMs: 10_800_000 }).length, 1);
+  }
   db.close();
 });
 

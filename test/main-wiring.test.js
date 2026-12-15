@@ -9,41 +9,68 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions, workAreaHeight = 800) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}) {
+  const files = new Map(Object.entries({ 'positions.json': savedPositions, ...initialFiles }));
+  const ipc = new EventEmitter();
+  const clock = { now: Date.now() };
+  const timers = [];
+  const flush = () => {
+    while (timers.length) {
+      clock.now += 16;
+      timers.shift()();
+    }
+  };
   const filename = require.resolve('../src/main/main.js');
   const requireMain = createRequire(filename);
   const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
   const electron = {
     app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test' },
-    screen: { getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
+    ipcMain: Object.assign(ipc, { handle() {} }),
+    screen: Object.assign(new EventEmitter(), {
+      getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display,
+    }),
     BrowserWindow: class {
       webContents = Object.assign(new EventEmitter(), { send() {} });
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
       setBounds() {}
+      setPosition() {}
+      setIgnoreMouseEvents() {}
+      showInactive() {}
       loadFile() {}
       isDestroyed() { return false; }
       destroy() {}
     },
   };
-  return runInNewContext(readFileSync(filename, 'utf8') + `
+  const main = runInNewContext(readFileSync(filename, 'utf8') + `
+    restoreSettings();
     settings.animals.openbot = animal;
-    positions = savedPositions;
+    connectMessages();
     ({ refreshPets, resetPositions, pets, settings, homeState });
   `, {
-    animal, savedPositions, __dirname: dirname(filename), process: { argv: [], env: {} },
+    animal, Date: class extends Date { static now() { return clock.now; } },
+    setTimeout: (fn) => timers.push(fn), __dirname: dirname(filename), process: { argv: [], env: {} },
     require: (id) => {
+      if (id === 'node:perf_hooks') return { performance: { now: () => clock.now } };
       if (id === 'electron') return electron;
-      if (id === 'fs') return { writeFileSync() {}, renameSync() {}, existsSync: () => true };
+      if (id === 'fs') return {
+        writeFileSync: (name, json) => files.set(name, JSON.parse(json)),
+        renameSync: (source, dest) => { files.set(dest, files.get(source)); files.delete(source); },
+        readFileSync: (name) => JSON.stringify(files.get(name)),
+        existsSync: () => true,
+      };
       if (id === '../providers') return {
+        readDesktopSessions: () => main.sessions ?? [],
         readPlanLimits: (_now, { includeCodex }) => ({ codex: includeCodex ? { plan: 'test' } : null }),
       };
+      if (id === '../providers/hooks/reader') return { cleanHookLogs() {} };
       if (id === '../providers/hooks/setup') return {
         ...requireMain(id), hookEnabled: () => false, hookPromptsEnabled: () => false,
       };
       return requireMain(id);
     },
   }, { filename });
+  return { ...main, ipc, files, display, screen: electron.screen, flush, clock, setSessions: (list) => { main.sessions = list; } };
 }
 
 test('refresh removes disabled pets and Home drops cached session counts and usage', () => {
@@ -249,4 +276,185 @@ test('layout opens upward when there is more room above and keeps the pet in pla
     assert.equal(openBounds.x + layout.catLeft, closedBounds.x);
     assert.equal(openBounds.y + layout.catTop, closedBounds.y);
   }
+});
+
+
+test('one display hour is shared by collection, free placement, the basket and Home', () => {
+  const main = loadPetRefresh('chick', {});
+  const { clock, settings, refreshPets, pets, homeState } = main;
+  const sessions = [59, 61].map((minutes) => ({
+    id: String(minutes), state: 'idle', since: clock.now - minutes * 60_000, tool: 'openbot',
+  }));
+  const reader = ({ now, historyMs }) => {
+    assert.equal(now, clock.now);
+    assert.equal(historyMs, settings.displayHours * 3_600_000);
+    return sessions;
+  };
+  const view = () => [
+    Array.from(pets.get('resting-basket').session.resting, (s) => s.id),
+    homeState().providers.find((provider) => provider.id === 'openbot').sessions,
+  ];
+  refreshPets(reader);
+  assert.deepEqual(view(), [['59', '61'], 2]);
+  settings.displayHours = 1;
+  refreshPets(reader);
+  assert.deepEqual(view(), [['59'], 1]);
+});
+
+test('arranged positions reopen separately and row changes close bubbles without recreating pets', () => {
+  const free = { cat: { x: 200, y: 300 }, 'resting-basket': { x: 350, y: 400 } };
+  const main = loadPetRefresh('chick', free);
+  const { clock, settings, refreshPets, pets, ipc, files, flush } = main;
+  const basketId = 'resting-basket';
+  const date = clock.now;
+  const session = (id, state, minutes) => ({ id, state, tool: 'openbot', since: date - minutes * 60_000 });
+  const cat = session('cat', 'working', 1);
+  const idle = session('idle', 'idle', 30);
+  const waiting = session('waiting', 'waiting', 5);
+  const moreRecent = session('new-waiting', 'waiting', 0);
+  let list = [cat, idle, waiting];
+  main.setSessions(list);
+  const read = () => list;
+  refreshPets(read);
+  const current = pets.get('cat');
+  const basket = pets.get(basketId);
+  current.win.webContents.emit('did-finish-load');
+  basket.win.webContents.emit('did-finish-load');
+  const coords = (pet) => [pet.pos.x, pet.pos.y];
+  const workingFree = coords(current);
+  const basketFree = coords(basket);
+  const freeSnapshot = JSON.stringify(files.get('positions.json'));
+  assert.deepEqual(basketFree, [350, 400]);
+  const from = [];
+  current.win.setBounds = ({ x, y }) => from.push([x, y]);
+  current.open = true;
+  settings.arrangeMode = true;
+  refreshPets(read);
+  assert.equal(current.open, false);
+  flush();
+  assert.ok(from.length > 1);
+  assert.deepEqual(from.at(-1), coords(current));
+  assert.equal(pets.get('cat'), current);
+  assert.deepEqual(coords(basket), [1216, 724]);
+  assert.deepEqual(coords(pets.get('waiting')), [1152, 724]);
+  assert.deepEqual(coords(current), [1088, 724]);
+
+  current.open = true;
+  list = [...list, moreRecent];
+  main.setSessions(list);
+  refreshPets(read);
+  assert.equal(current.open, false);
+  flush();
+  assert.deepEqual(coords(current), [1024, 724]);
+  // An unchanged row leaves open bubbles and the running renderer alone.
+  current.open = true;
+  refreshPets(read);
+  assert.equal(current.open, true);
+
+  for (const pet of [current, basket]) {
+    const original = coords(pet);
+    const event = { sender: { id: pet.id } };
+    pet.win.webContents.id = pet.id;
+    ipc.emit('drag-start', event, { x: 0, y: 0 });
+    ipc.emit('drag-move', event, { x: -100, y: -150 });
+    assert.notDeepEqual(coords(pet), original);
+    ipc.emit('drag-end', event, true);
+    flush();
+    assert.deepEqual(coords(pet), original);
+  }
+  assert.equal(JSON.stringify(files.get('positions.json')), freeSnapshot);
+  const reopened = loadPetRefresh('chick', files.get('positions.json'), 800, {
+    'arranged-positions.json': files.get('arranged-positions.json'),
+    'settings.json': { arrangeMode: true },
+  });
+  reopened.refreshPets(read);
+  assert.deepEqual(coords(reopened.pets.get('cat')), coords(current));
+  for (let i = 0; i < 2; i++) {
+    settings.arrangeMode = false;
+    refreshPets(read);
+    flush();
+    assert.deepEqual(coords(current), workingFree);
+    assert.deepEqual(coords(basket), basketFree);
+    settings.arrangeMode = true;
+    refreshPets(read);
+    flush();
+  }
+  reopened.settings.arrangeMode = false;
+  reopened.refreshPets(read);
+  assert.deepEqual(coords(reopened.pets.get('cat')), workingFree);
+
+  main.display.workArea = { x: 50, y: 20, width: 640, height: 480 };
+  main.screen.emit('display-removed');
+  flush();
+  assert.deepEqual(coords(basket), [626, 424]);
+  assert.equal(current.pos.y, basket.pos.y);
+  assert.ok(current.pos.x >= 50 && current.pos.x < basket.pos.x);
+});
+
+test('old settings gain missing defaults and reset only changes display settings', () => {
+  const olderSettings = { homeSeen: true, animals: { claude: 'cat' }, providers: { codex: false }, bubbleOpacity: 40 };
+  const oldPositions = { 'resting-basket': { x: 412, y: 187 } };
+  const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
+  assert.deepEqual({ ...homeState().settings }, {
+    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false,
+  });
+  assert.equal(files.get('settings.json').homeSeen, true);
+  const saved = [];
+  const update = createHomeSettings({
+    settings, saveSettings: (data) => { saved.push(data); return true; },
+    setOpenAtLogin: () => assert.fail('reset cannot write the startup registration'),
+    refresh() {},
+  });
+  assert.ok(update('bubbleOpacity', 39));
+  assert.ok(update('displayHours', '1'));
+  assert.ok(update('textSize', 'giant'));
+  assert.ok(update('arrangeMode', 1));
+  assert.ok(update('alwaysOnTop', 'false'));
+  update('resetSettings', false);
+  assert.equal(saved.length, 0);
+  update('displayHours', 1);
+  update('arrangeMode', true);
+  update('resetSettings', true);
+  assert.equal(saved.length, 3);
+  assert.equal(settings.bubbleOpacity, 88);
+  assert.equal(settings.displayHours, 3);
+  assert.equal(settings.arrangeMode, false);
+  assert.deepEqual({ ...saved.at(-1).providers }, olderSettings.providers);
+  assert.equal(saved.at(-1).animals.claude, 'cat');
+  assert.deepEqual(files.get('positions.json'), oldPositions);
+});
+
+
+test('an arranged pet stays on screen during a drag when a waiting session takes priority', () => {
+  const main = loadPetRefresh('chick', {}, 800, { 'settings.json': { arrangeMode: true } });
+  main.display.workArea.width = 128;
+  const session = (id, state) => ({ id, state, since: main.clock.now, tool: 'openbot' });
+  const working = session('working', 'working');
+  const waiting = session('waiting', 'waiting');
+  main.refreshPets(() => [working]);
+  const pet = main.pets.get(working.id);
+  pet.win.webContents.id = 'working';
+  const event = { sender: { id: 'working' } };
+  main.ipc.emit('drag-start', event, { x: 0, y: 0 });
+  main.ipc.emit('drag-move', event, { x: 30, y: -100 });
+  main.setSessions([working, waiting]);
+  main.refreshPets(() => [working, waiting]);
+  assert.equal(main.pets.get(working.id), pet);
+  assert.ok(!main.pets.has(waiting.id));
+  main.ipc.emit('drag-end', event, true);
+  assert.ok(!main.pets.has(working.id));
+  assert.ok(main.pets.has(waiting.id));
+});
+
+test('restoring free placement after a display disconnect avoids overlap and preserves stored coordinates', () => {
+  const free = { one: { x: -400, y: 400 }, two: { x: -300, y: 400 } };
+  const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode: true } });
+  const { overlaps } = require('../src/core/pet-placement');
+  const list = Object.keys(free).map((id) => ({ id, state: 'working', since: main.clock.now, tool: 'openbot' }));
+  main.refreshPets(() => list);
+  main.settings.arrangeMode = false;
+  main.refreshPets(() => list);
+  main.flush();
+  assert.equal(overlaps(main.pets.get('one').pos, main.pets.get('two').pos), false);
+  assert.deepEqual(main.files.get('positions.json'), free);
 });
