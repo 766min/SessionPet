@@ -349,6 +349,46 @@ test('a missing reference display falls back to the primary display and comes ba
   assert.equal(inside(at(env, 'resting-basket'), right), true);
 });
 
+test('free placement: pets and the basket stand on a temporary spot while their display is gone and go home when it is back', () => {
+  const positions = {
+    a: { x: 1500, y: 300, animal: 'chick', palette: 'default' },
+    b: { x: 2400, y: 700, animal: 'chick', palette: 'default' },
+    'resting-basket': { x: 3000, y: 900, animal: 'basket', palette: 'default' },
+  };
+  const { env } = start({ positions, displays: [main, right] }, ['a', 'b'], true);
+  const saved = JSON.parse(JSON.stringify(env.files.get('positions.json')));
+  const home = { a: at(env, 'a'), b: at(env, 'b'), basket: at(env, 'resting-basket') };
+  assert.deepEqual(home.a, { x: 1500, y: 300 });
+  for (const id of ['a', 'b', 'resting-basket']) assert.equal(inside(at(env, id), right), true, id + ' starts on the right display');
+  env.state.displays = [main];
+  env.state.primary = main;
+  env.electron.screen.emit('display-removed');
+  env.flush();
+  for (const id of ['a', 'b', 'resting-basket']) assert.equal(inside(at(env, id), main), true, id + ' is pulled onto the display that is left');
+  assert.deepEqual(env.files.get('positions.json'), saved, 'the temporary spots are not saved');
+  env.state.displays = [main, right];
+  env.electron.screen.emit('display-added');
+  env.flush();
+  assert.deepEqual({ a: at(env, 'a'), b: at(env, 'b'), basket: at(env, 'resting-basket') }, home, 'everyone is back on the saved spot');
+  assert.deepEqual(env.files.get('positions.json'), saved);
+});
+
+test('free placement: a saved spot that is still off screen stays on a temporary spot, and a pet without a saved spot is only pulled in', () => {
+  const positions = { a: { x: 1500, y: 300, animal: 'chick', palette: 'default' } };
+  const { env } = start({ positions, displays: [main, right] }, ['a']);
+  env.state.displays = [main];
+  env.state.primary = main;
+  env.electron.screen.emit('display-removed');
+  env.flush();
+  const pulled = at(env, 'a');
+  // another display change while the right one is still missing changes nothing
+  env.electron.screen.emit('display-metrics-changed');
+  env.flush();
+  assert.deepEqual(at(env, 'a'), pulled);
+  assert.equal(inside(pulled, main), true);
+  assert.equal(env.files.get('positions.json').a.x, 1500);
+});
+
 test('a new pet appears on the saved reference display, not on the primary one', () => {
   const saved = referenceOf(right);
   const { env } = start({ settings: { referenceDisplay: saved } }, ['a']);

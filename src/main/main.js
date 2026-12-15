@@ -640,7 +640,15 @@ function connectMessages() {
       // Shutdown of an external display can interrupt its mouse capture.
       drag = null;
       if (appliedArrangeMode) tick();
-      else for (const pet of pets.values()) layout(pet);
+      else {
+        for (const pet of pets.values()) {
+          // A display that came back brings the pet home: the saved spot wins while it lies on a connected display.
+          // While its display is missing the pet only stands on a temporary spot; nothing is saved here.
+          const spot = savedSpot(pet.id);
+          if (spot && sameSpot(clampCat(spot), spot)) pet.pos = { x: spot.x, y: spot.y };
+          layout(pet);
+        }
+      }
     }, 75);
   };
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, reflow);
