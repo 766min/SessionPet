@@ -149,6 +149,9 @@
     if (!pending.has('arrangeMode')) $('opt-arrangeMode').checked = !!v.arrangeMode;
   }
 
+  // a failed request returns only { error }: never feed that to render(), or the cards would vanish
+  function renderIfState(result) { if (result && Array.isArray(result.providers)) render(result); }
+
   function syncSettings(incoming) {
     if (incoming) cur = { ...DEFAULTS, ...incoming };
     paintSettings(cur);
@@ -171,7 +174,7 @@
       cur = { ...cur, [key]: value };
     }
     if (result.settings) cur = { ...DEFAULTS, ...result.settings };
-    render(result);
+    renderIfState(result);
   }
 
   const slider = $('opt-bubbleOpacity');
@@ -249,14 +252,17 @@
     else $('ok-resetSettings').textContent = '표시와 동작 설정을 기본값으로 되돌렸어요.';
     if (result.settings) cur = { ...DEFAULTS, ...result.settings };
     else if (!result.error) cur = { ...DEFAULTS };
-    render(result);
+    paintSettings(cur);
+    renderIfState(result);
   });
 
   $('opt-login').addEventListener('change', async (e) => {
     showError('openAtLogin', '');
-    const result = await window.home.set('openAtLogin', e.target.checked);
+    let result;
+    try { result = await window.home.set('openAtLogin', e.target.checked); } catch { result = { error: '저장하지 못했어요. 잠시 뒤 다시 해 주세요.' }; }
     showError('openAtLogin', result.error);
-    render(result);
+    if (result.error && !result.providers) e.target.checked = !e.target.checked;
+    renderIfState(result);
   });
   $('opt-hook-prompts').addEventListener('change', async (e) => {
     const result = await window.home.set('hookPrompts', e.target.checked);

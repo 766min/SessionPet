@@ -29,3 +29,9 @@ test('pet bubble opacity only touches the background, text size is a variable', 
   assert.match(petCss, /--ts:/);
   assert.match(petJs, /onSettings/);
 });
+
+test('a rejected settings request never reaches render() as a state', () => {
+  const js = read('src/renderer/home/home.js');
+  assert.match(js, /function renderIfState\(result\) \{ if \(result && Array\.isArray\(result\.providers\)\) render\(result\); \}/);
+  assert.ok(!/^\s*render\(result\);/m.test(js), 'handlers must go through renderIfState');
+});
