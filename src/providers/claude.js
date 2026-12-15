@@ -191,7 +191,7 @@ function transcriptEntrypoint(file, size) {
   return null;
 }
 
-function readLog(sessionId, cwd, candidateFile, { skipManaged = false } = {}) {
+function readLog(sessionId, cwd, candidateFile, { skipManaged = false, entrypoint } = {}) {
   let st = logs.get(sessionId);
   if (!st) {
     const file = candidateFile || findLog(sessionId, cwd);
@@ -205,12 +205,16 @@ function readLog(sessionId, cwd, candidateFile, { skipManaged = false } = {}) {
   try { stat = fs.statSync(st.file); } catch { return skipManaged ? null : st; }
   const { size, mtimeMs } = stat;
   if (skipManaged) {
-    if (st.source?.size !== size || st.source?.mtimeMs !== mtimeMs) {
-      try { st.source = { size, mtimeMs, entrypoint: transcriptEntrypoint(st.file, size) }; }
-      catch { return null; }
+    if (st.entrypoint === 'openbot') return null;
+    if (typeof entrypoint !== 'string' || !entrypoint) {
+      if (st.source?.size !== size || st.source?.mtimeMs !== mtimeMs) {
+        try { st.source = { size, mtimeMs, entrypoint: transcriptEntrypoint(st.file, size) }; }
+        catch { return null; }
+      }
+      entrypoint = st.source.entrypoint;
     }
     // Missing provenance must not allow an unlisted OpenBot transcript to be read.
-    if (!st.source.entrypoint || st.source.entrypoint === 'openbot' || st.entrypoint === 'openbot') return null;
+    if (!entrypoint || entrypoint === 'openbot' || st.source?.entrypoint === 'openbot') return null;
   }
   if (size < st.offset) { st.offset = 0; st.rest = ''; st.tokenMessages = null; }
   if (size > st.offset) {
@@ -290,7 +294,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     const isBot = s.entrypoint === 'openbot';
     if (isBot ? !includeOpenBot : !includeClaude) continue;
     const skipManaged = !includeOpenBot;
-    const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged }) || {};
+    const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged, entrypoint: s.entrypoint }) || {};
     const cachedLog = logs.get(s.sessionId);
     if (skipManaged && (cachedLog?.source?.entrypoint === 'openbot' || cachedLog?.entrypoint === 'openbot')) continue;
     const name = s.nameSource === 'user' ? s.name : null;

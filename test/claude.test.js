@@ -132,6 +132,52 @@ test('reads active work from the transcript and keeps parallel tools active unti
   assert.ok(!opens.includes(path.join(project, 'closed-session.jsonl')));
 });
 
+test('Claude-only live details use the session list to identify Claude transcripts', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-claude-live-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const modulePath = require.resolve('../src/providers/claude');
+  delete require.cache[modulePath];
+  t.after(() => { delete require.cache[modulePath]; });
+  const { readSessions } = require(modulePath);
+  const claude = path.join(home, '.claude');
+  const project = path.join(claude, 'projects', 'work');
+  const sessions = path.join(claude, 'sessions');
+  fs.mkdirSync(project, { recursive: true });
+  fs.mkdirSync(sessions);
+
+  const transcript = [
+    { type: 'user', message: { content: 'x'.repeat(17 * 1024) } },
+    { type: 'user', message: { content: 'Continue testing' } },
+    { type: 'assistant', message: {
+      id: 'reply', model: 'example-model', usage: { input_tokens: 3, output_tokens: 2 },
+      content: [{ type: 'tool_use', id: 'todo', name: 'TodoWrite', input: {
+        todos: [{ content: 'Run tests', status: 'in_progress' }],
+      } }],
+    } },
+  ].map((event) => JSON.stringify(event)).join('\n') + '\n';
+  const readLive = (sessionId, entrypoint) => {
+    fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({
+      pid: process.pid, sessionId, cwd: 'work', status: 'busy', entrypoint,
+    }));
+    fs.writeFileSync(path.join(project, sessionId + '.jsonl'), transcript);
+    return readSessions({ includeOpenBot: false })[0];
+  };
+
+  const direct = readLive('known-claude', 'cli');
+  assert.equal(direct.prompt, 'Continue testing');
+  assert.equal(direct.current.text, 'Updating the to-do list');
+  assert.deepEqual(direct.progress, { done: 0, total: 1, current: 'Run tests' });
+  assert.deepEqual(direct.tokens, { input: 3, cached: 0, output: 2 });
+
+  const unknown = readLive('unknown-source');
+  assert.equal(unknown.id, 'unknown-source');
+  assert.equal(unknown.state, 'working');
+  assert.equal(unknown.prompt, null);
+  assert.equal(unknown.progress, null);
+  assert.equal(unknown.tokens, null);
+});
+
 test('Claude-only history reads only a bounded prefix of unlisted OpenBot transcripts', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-claude-source-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
