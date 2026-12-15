@@ -624,3 +624,15 @@ test('starting a Shift-drag leaves the windows of the other display untouched', 
   t.drag('a', [{ x: -20, y: 0 }], true);
   assert.deepEqual(bounds, []);
 });
+
+test('a pet at the edge leaving mid-drag no longer limits the rest of the group', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'b' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  t.refreshPets(() => list(['b', 'c']));
+  t.ipc.emit('drag-move', event, { x: -150, y: 0 });
+  assert.equal(t.pets.get('b').pos.x, 250);
+});

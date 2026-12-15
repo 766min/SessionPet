@@ -602,8 +602,9 @@ function connectMessages() {
             for (const pet of live) if (pet !== held && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); }
           }
           const byId = new Map(live.map((pet) => [pet.id, pet]));
-          return moveGroup(members, dx, dy, area, settings.petScale)
-            .filter((next) => byId.has(next.id)).map((next) => ({ ...next, pet: byId.get(next.id) }));
+          // Edge limits use only the members still alive, so a departed pet does not hold the rest back.
+          return moveGroup(members.filter(({ id }) => byId.has(id)), dx, dy, area, settings.petScale)
+            .map((next) => ({ ...next, pet: byId.get(next.id) }));
         },
       };
     },
