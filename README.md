@@ -78,15 +78,6 @@ A waiting session stays on the desktop until it resumes or expires.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
 
-## Plan limits on the home window
-
-The home window shows how much of your plan is left, once per tool rather than on every pet.
-
-- **Codex**: the plan name and a bar for each window it reports (5-hour and weekly), with the percent left and when it resets. A plan with only a weekly window shows that one bar. The bar turns amber at 30% left and red at 10%.
-- **Claude Code**: shows `한도 정보 없음` (no limit info) for now. Its limits are not in the session logs.
-- **No limits reported** (API keys, some free plans): `한도 정보 없음`. Nothing is guessed.
-- OpenBot and the hook-based tools show no bar: they use several models or report no plan.
-
 ## Privacy
 
 Session Pet keeps session data on your computer. It sends nothing over the network.
