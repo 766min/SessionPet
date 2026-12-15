@@ -21,8 +21,7 @@ const { cleanHookLogs } = require('../providers/hooks/reader');
 const { isRecentSession, partitionSessions, REST_AFTER_MS } = require('../core/session-policy');
 const { DISPLAY_DEFAULTS, displaySettings } = require('../core/display-settings');
 const {
-  PET_WIDTH: CAT_W, PET_HEIGHT: CAT_H, ROW_STEP: GAP,
-  basketPosition, clampToWorkArea, overlaps, arrangePets,
+  petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets,
 } = require('../core/pet-placement');
 
 const DEMO = process.argv.includes('--demo');
@@ -30,7 +29,12 @@ const SHOT = (process.argv.find((x) => x.startsWith('--shot=')) || '').slice(7);
 // the demo keeps its own settings and spots, so it never changes the real app's settings
 if (DEMO) app.setPath('userData', path.join(app.getPath('temp'), 'SessionPet-demo'));
 const DEMO_START = Date.now();
-const OPEN_W = 340, OPEN_H = 460;   // window size while the bubble is open
+const OPEN_W = 340, OPEN_H = 460;   // window size while the bubble is open, with the pet at 100%
+const BASE_PET_H = petSize().height;
+// pet window, gap and row step at the size picked in settings
+const cat = (scale = settings.petScale) => petSize(scale);
+// the bubble keeps its room when the pet grows: the open window gets taller by the same amount
+const openHeight = (scale = settings.petScale) => OPEN_H + Math.max(0, petSize(scale).height - BASE_PET_H);
 // Tools differ only by skin; the one table lives in src/core/skins.js.
 const Skins = require('../core/skins');
 const { pickSkin } = require('../core/skin-order');
@@ -79,16 +83,17 @@ function save(file, data) {
     return false;
   }
 }
-const home = () => { const a = screen.getPrimaryDisplay().workArea; return { x: a.x + a.width - CAT_W - 40, y: a.y + a.height - CAT_H - 8 }; };
+const home = () => { const a = screen.getPrimaryDisplay().workArea, c = cat(); return { x: a.x + a.width - c.width - 40, y: a.y + a.height - c.height - 8 }; };
 
-function clampCat(p, point = { x: Math.round(p.x + CAT_W / 2), y: Math.round(p.y + CAT_H / 2) }) {
+function clampCat(p, point = { x: Math.round(p.x + cat().width / 2), y: Math.round(p.y + cat().height / 2) }) {
   const a = screen.getDisplayNearestPoint(point).workArea;
-  return { ...clampToWorkArea(p, a), a };
+  return { ...clampToWorkArea(p, a, settings.petScale), a };
 }
 
 // keep the cat where the user put it; when open, grow the window around it so the bubble fits on screen
 function layout(pet, point) {
   const c = clampCat(pet.pos, point); pet.pos = { x: c.x, y: c.y };
+  const { width: CAT_W, height: CAT_H } = cat(), OPEN_HEIGHT = openHeight();
   let b, l;
   if (!pet.open) {
     b = { x: c.x, y: c.y, width: CAT_W, height: CAT_H };
@@ -99,11 +104,11 @@ function layout(pet, point) {
     const wx = Math.min(Math.max(Math.round(c.x + CAT_W / 2 - width / 2), a.x), a.x + a.width - width);
     const upRoom = c.y - a.y;
     const downRoom = a.y + a.height - (c.y + CAT_H);
-    const up = upRoom >= OPEN_H - CAT_H || upRoom > downRoom;
-    const wy = up ? Math.max(a.y, c.y - (OPEN_H - CAT_H)) : c.y;
-    b = { x: wx, y: wy, width, height: OPEN_H };
-    const visH = up ? OPEN_H : Math.min(OPEN_H, a.y + a.height - wy);
-    l = { catLeft: c.x - wx, catTop: c.y - wy, dir: up ? 'up' : 'down', W: width, H: OPEN_H, visH };
+    const up = upRoom >= OPEN_HEIGHT - CAT_H || upRoom > downRoom;
+    const wy = up ? Math.max(a.y, c.y - (OPEN_HEIGHT - CAT_H)) : c.y;
+    b = { x: wx, y: wy, width, height: OPEN_HEIGHT };
+    const visH = up ? OPEN_HEIGHT : Math.min(OPEN_HEIGHT, a.y + a.height - wy);
+    l = { catLeft: c.x - wx, catTop: c.y - wy, dir: up ? 'up' : 'down', W: width, H: OPEN_HEIGHT, visH };
   }
   pet.win.setBounds(b);
   pet.win.webContents.send('layout', { ...l, CAT_W, CAT_H, open: pet.open });
@@ -116,18 +121,19 @@ function savedSpot(id) {
 
 function freeSpot(taken) {
   const area = screen.getPrimaryDisplay().workArea;
-  const first = clampToWorkArea(home(), area);
-  for (let y = first.y; y >= area.y; y -= CAT_H) {
-    for (let x = first.x; x >= area.x; x -= GAP) {
+  const first = clampToWorkArea(home(), area, settings.petScale);
+  const { height, step } = cat();
+  for (let y = first.y; y >= area.y; y -= height) {
+    for (let x = first.x; x >= area.x; x -= step) {
       const pos = { x, y };
-      if (!taken.some((spot) => overlaps(spot, pos))) return pos;
+      if (!taken.some((spot) => overlaps(spot, pos, settings.petScale))) return pos;
     }
   }
   return first;
 }
 
 function freePlacement(id, taken, visible = []) {
-  const fallbackBasket = basketPosition(screen.getPrimaryDisplay().workArea);
+  const fallbackBasket = basketPosition(screen.getPrimaryDisplay().workArea, settings.petScale);
   const saved = savedSpot(id);
   const spot = saved && clampCat(saved);
   if (id === BASKET_ID) return spot || fallbackBasket;
@@ -141,7 +147,7 @@ function freePlacement(id, taken, visible = []) {
       if (savedOther && sameSpot(clampCat(savedOther), savedOther)) reserved.push(savedOther);
     }
   }
-  return spot && !reserved.some((other) => overlaps(other, spot)) ? spot : freeSpot(reserved);
+  return spot && !reserved.some((other) => overlaps(other, spot, settings.petScale)) ? spot : freeSpot(reserved);
 }
 
 function movePets() {
@@ -154,7 +160,7 @@ function movePets() {
       y: Math.round(from.y + (to.y - from.y) * ease),
     };
     // The window keeps its size and renderer while it moves.
-    pet.win.setBounds({ ...pet.pos, width: CAT_W, height: CAT_H });
+    pet.win.setBounds({ ...pet.pos, width: cat().width, height: cat().height });
     if (t === 1) motions.delete(pet);
   }
   if (motions.size) motionTimer = setTimeout(movePets, 16);
@@ -173,7 +179,7 @@ function placePet(pet, target, close = false) {
   if (wasOpen) pet.win.setIgnoreMouseEvents(false);
   const { a } = clampCat(pet.pos);
   const animate = pet.ready && !sameSpot(pet.pos, target)
-    && sameSpot(clampToWorkArea(pet.pos, a), pet.pos) && sameSpot(clampToWorkArea(target, a), target);
+    && sameSpot(clampToWorkArea(pet.pos, a, settings.petScale), pet.pos) && sameSpot(clampToWorkArea(target, a, settings.petScale), target);
   if (!animate) pet.pos = { x: target.x, y: target.y };
   if (pet.ready) layout(pet);
   if (!animate) return;
@@ -190,6 +196,7 @@ function sendAppearance(pet) {
   pet.win.webContents.send('pet:settings', {
     bubbleOpacity: settings.bubbleOpacity,
     textSize: settings.textSize,
+    petScale: settings.petScale,
   });
 }
 
@@ -197,9 +204,32 @@ function alwaysOnTop(pet) {
   return pet.id === BASKET_ID || settings.alwaysOnTop;
 }
 
+// A new size keeps each pet's feet where they were, pulls it onto the screen and stores the result.
+function rescalePets(from, to) {
+  // A pet standing in a stand-in spot (its saved spot is on a disconnected display) must not overwrite that saved spot.
+  const atSavedSpot = new Set();
+  for (const pet of pets.values()) {
+    const motion = motions.get(pet);
+    if (motion) pet.pos = motion.to;
+    motions.delete(pet);
+    if (sameSpot(savedSpot(pet.id), pet.pos)) atSavedSpot.add(pet);
+  }
+  for (const [id, spot] of Object.entries(positions)) {
+    if (savedSpot(id)) positions[id] = { ...spot, ...rescaleAtFeet(spot, from, to) };
+  }
+  for (const pet of pets.values()) {
+    pet.pos = rescaleAtFeet(pet.pos, from, to);
+    if (pet.ready) layout(pet); else pet.pos = clampCat(pet.pos);
+    if (!appliedArrangeMode && !DEMO && !SHOT && atSavedSpot.has(pet)) savePetPlacement(pet);
+  }
+  if (!DEMO && !SHOT) save(posFile(), positions);
+}
+
 function applyWindowSettings() {
-  const changedAppearance = settings.bubbleOpacity !== appliedSettings.bubbleOpacity || settings.textSize !== appliedSettings.textSize;
+  const changedAppearance = settings.bubbleOpacity !== appliedSettings.bubbleOpacity || settings.textSize !== appliedSettings.textSize
+    || settings.petScale !== appliedSettings.petScale;
   const changedLayer = settings.alwaysOnTop !== appliedSettings.alwaysOnTop;
+  if (settings.petScale !== appliedSettings.petScale) rescalePets(appliedSettings.petScale, settings.petScale);
   for (const pet of pets.values()) {
     if (changedLayer && pet.id !== BASKET_ID) pet.win.setAlwaysOnTop(alwaysOnTop(pet), 'floating');
     if (changedAppearance && pet.ready) sendAppearance(pet);
@@ -220,7 +250,7 @@ function createPet(s, target) {
   const animal = s.id === BASKET_ID ? 'basket' : s.animal || animalOf(s.tool);
   const palette = s.palette || 'default';
   const win = new BrowserWindow({
-    width: CAT_W, height: CAT_H, transparent: true, frame: false, resizable: false, hasShadow: false, show: false,
+    width: cat().width, height: cat().height, transparent: true, frame: false, resizable: false, hasShadow: false, show: false,
     alwaysOnTop: alwaysOnTop(s), skipTaskbar: true, maximizable: false, fullscreenable: false, backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, '..', 'preload', 'pet.js'), contextIsolation: true, nodeIntegration: false },
   });
@@ -304,7 +334,7 @@ function refreshPets(readSessions) {
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
   const { visible, resting, targets } = arranged
-    ? arrangePets(partition.visible, partition.resting, screen.getPrimaryDisplay().workArea, BASKET_ID, drag?.p.id)
+    ? arrangePets(partition.visible, partition.resting, screen.getPrimaryDisplay().workArea, BASKET_ID, drag?.p.id, settings.petScale)
     : partition;
   if (targets) saveRow(targets);
   applyWindowSettings();
