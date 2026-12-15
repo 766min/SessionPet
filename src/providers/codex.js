@@ -12,7 +12,7 @@ const ROOT = path.join(os.homedir(), '.codex');
 const SESS = path.join(ROOT, 'sessions');
 const INDEX = path.join(ROOT, 'session_index.jsonl');
 const STATE_DB = path.join(ROOT, 'state_5.sqlite');
-const { RECENT_HISTORY_MS } = require('../core/session-policy');
+const { isRecentSession, RECENT_HISTORY_MS } = require('../core/session-policy');
 const { normalizeLimits } = require('../core/usage-limits');
 const { branchOf } = require('./git-branch');
 const STALE_MIN = 20;       // a "working" turn with no log writes for 20 minutes is treated as stopped
@@ -210,9 +210,9 @@ function threadNames() {
   return names;
 }
 
-function recentFiles() {
-  const out = new Map(), now = Date.now();
-  const cutoff = now - RECENT_HISTORY_MS;
+function recentFiles(now = Date.now(), historyMs = RECENT_HISTORY_MS) {
+  const out = new Map();
+  const cutoff = now - historyMs;
   const archived = new Set();
   let db;
   try {
@@ -258,11 +258,11 @@ function progressOf(plan) {
   return { done, total: plan.length, current: cur ? short(cur.text, 50) : null };
 }
 
-function readCodexSessions({ includeCodex = true, includeOpenBot = true } = {}) {
+function readCodexSessions({ includeCodex = true, includeOpenBot = true, now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
   if (!includeCodex && !includeOpenBot) return [];
-  const now = Date.now(), out = [];
+  const out = [];
   let names;
-  for (const [full, mtime] of recentFiles()) {
+  for (const [full, mtime] of recentFiles(now, historyMs)) {
     const st = read(full, includeCodex, includeOpenBot);
     if (!st?.id || !selected(st, includeCodex, includeOpenBot)) continue;
     names ??= threadNames();
@@ -293,7 +293,7 @@ function readCodexSessions({ includeCodex = true, includeOpenBot = true } = {}) 
       tokens: st.tokens ? { ...st.tokens } : null,
     });
   }
-  return out;
+  return out.filter((s) => isRecentSession(s, now, historyMs));
 }
 
 // Plan limits: Codex writes the account's rate limits into token_count events.

@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { StringDecoder } = require('node:string_decoder');
-const { RECENT_HISTORY_MS } = require('../core/session-policy');
+const { isRecentSession, RECENT_HISTORY_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 
 const HOME = path.join(os.homedir(), '.claude');
@@ -280,7 +280,7 @@ function recentTranscripts(now) {
   return history;
 }
 
-function readSessions({ includeClaude = true, includeOpenBot = false, includeHistory = false } = {}) {
+function readSessions({ includeClaude = true, includeOpenBot = false, includeHistory = false, now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
   if (!includeClaude && !includeOpenBot) return [];
   let files = [];
   try { files = fs.readdirSync(SESS_DIR).filter((f) => /^\d+\.json$/.test(f)); } catch {}
@@ -330,8 +330,8 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     });
   }
   if (includeClaude && includeHistory) {
-    for (const { id, full, mtimeMs } of recentTranscripts(Date.now())) {
-      if (seen.has(id) || managed.has(id)) continue;
+    for (const { id, full, mtimeMs } of recentTranscripts(now)) {
+      if (now - mtimeMs >= historyMs || seen.has(id) || managed.has(id)) continue;
       let st;
       try { st = readLog(id, '', full, { skipManaged: !includeOpenBot }); } catch { continue; }
       if (!st?.cwd || st.entrypoint === 'openbot') continue;
@@ -345,7 +345,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
   }
   // waiting for the user first, then working, then most recently changed
   const rank = { waiting: 0, working: 1, idle: 2 };
-  return out.sort((a, b) => (a.state === b.state ? b.since - a.since : rank[a.state] - rank[b.state]));
+  return out.filter((s) => isRecentSession(s, now, historyMs)).sort((a, b) => (a.state === b.state ? b.since - a.since : rank[a.state] - rank[b.state]));
 }
 
 module.exports = { readSessions };

@@ -11,10 +11,11 @@ function registerHomeMessages(ipcMain, { homeState, update, providers, openPath,
   ipcMain.handle('home:quit', () => quit());
 }
 
-function registerPetMessages(ipcMain, { petOf, layout, getDrag, setDrag, cursorPosition, savePlacement, showMenu }) {
+function registerPetMessages(ipcMain, { petOf, layout, getDrag, setDrag, cursorPosition, savePlacement, finishDrag = () => {}, stopMoving = () => {}, showMenu }) {
   ipcMain.on('set-open', (event, open) => {
     const pet = petOf(event);
     if (!pet) return;
+    stopMoving(pet);
     pet.open = !!open;
     if (!pet.open) pet.win.setIgnoreMouseEvents(false);
     layout(pet);
@@ -45,6 +46,7 @@ function registerPetMessages(ipcMain, { petOf, layout, getDrag, setDrag, cursorP
     if (!drag || petOf(event) !== drag.p) return;
     if (moved) savePlacement(drag.p);
     setDrag(null);
+    finishDrag(drag.p, Boolean(moved));
   });
   ipcMain.on('menu', (event) => showMenu(petOf(event)));
 }

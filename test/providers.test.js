@@ -9,6 +9,7 @@ test('provider switches gate reads and suppress cached Codex limits', () => {
   const direct = { tool: 'codex', id: 'direct', state: 'waiting', since: 1 };
   const limits = { plan: 'test' };
   const mocks = {
+    '../core/session-policy': require('../src/core/session-policy'),
     './claude': { readSessions: (options) => { calls.push(['claude', { ...options }]); return []; } },
     './codex': {
       readCodexSessions: ({ includeCodex, includeOpenBot }) => {
@@ -30,7 +31,7 @@ test('provider switches gate reads and suppress cached Codex limits', () => {
   const module = { exports: {} };
   runInNewContext(readFileSync(filename, 'utf8'), { module, require: (id) => mocks[id] }, { filename });
   const { readDesktopSessions, readPlanLimits } = module.exports;
-  const read = (...tools) => Array.from(readDesktopSessions({ enabled: (tool) => tools.includes(tool) }), (s) => s.id);
+  const read = (...tools) => Array.from(readDesktopSessions({ enabled: (tool) => tools.includes(tool), now: 10, historyMs: 3_600_000 }), (s) => s.id);
 
   assert.deepEqual(read(), []);
   assert.deepEqual(calls, []);
@@ -38,7 +39,7 @@ test('provider switches gate reads and suppress cached Codex limits', () => {
   assert.deepEqual(calls.splice(0), [['codex', true, false]]);
   assert.deepEqual(read('openbot'), ['channel']);
   assert.deepEqual(calls.splice(0), [
-    ['claude', { includeClaude: false, includeOpenBot: true, includeHistory: false }],
+    ['claude', { includeClaude: false, includeOpenBot: true, includeHistory: false, now: 10, historyMs: 3_600_000 }],
     ['codex', false, true], ['openbot', 'managed'],
   ]);
   assert.deepEqual(read('codex', 'openbot', 'cursor'), ['direct', 'channel']);

@@ -1,3 +1,4 @@
+const { DISPLAY_DEFAULTS, validDisplaySetting } = require('../core/display-settings');
 const Skins = require('../core/skins');
 const { takenAnimals, claimAnimal } = require('../core/animal-pick');
 
@@ -21,6 +22,11 @@ function createHomeSettings({
 
   return (key, value) => {
     if (typeof key !== 'string') return null;
+    if (key === 'resetSettings') return value === true ? commit(DISPLAY_DEFAULTS) : null;
+    if (Object.hasOwn(DISPLAY_DEFAULTS, key)) {
+      if (!validDisplaySetting(key, value)) return '설정값이 올바르지 않아요.';
+      return settings[key] === value ? null : commit({ [key]: value });
+    }
     if (key.startsWith('provider:')) {
       const id = key.slice(9);
       if (!providerIds.includes(id)) return null;

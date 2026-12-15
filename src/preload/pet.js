@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('pet', {
+  onSettings: (fn) => ipcRenderer.on('pet:settings', (_e, settings) => fn(settings)),
   onSession: (fn) => ipcRenderer.on('session', (_e, s) => fn(s)),
   onLayout: (fn) => ipcRenderer.on('layout', (_e, l) => fn(l)),
   setOpen: (v) => ipcRenderer.send('set-open', v),

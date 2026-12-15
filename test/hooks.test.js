@@ -87,6 +87,28 @@ test('hook upgrade, expiration and explicit clearing leave original tool files a
   for (const file of userFiles) assert.equal(fs.readFileSync(file, 'utf8'), 'keep');
 });
 
+test('narrowing the display window does not shorten hook retention', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-hook-age-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const root = path.join(home, 'hooks');
+  const dir = path.join(root, 'cursor');
+  const now = Date.now();
+  fs.mkdirSync(dir, { recursive: true });
+  const files = [59, 61, 181].map((minutes, index) => {
+    const file = path.join(dir, String(index).repeat(64) + '.v2.jsonl');
+    const at = now - minutes * 60_000;
+    fs.writeFileSync(file, JSON.stringify({ session: String(minutes), at, phase: 'start' }) + '\n');
+    fs.utimesSync(file, new Date(at), new Date(at));
+    return file;
+  });
+  const read = (hours) => readHookSessions(root, now, { enabled: () => true, historyMs: hours * 3_600_000 })
+    .map((session) => session.id).sort();
+  assert.deepEqual(read(1), ['cursor:59']);
+  cleanHookLogs({ root, now });
+  assert.deepEqual(files.map((file) => fs.existsSync(file)), [true, true, false]);
+  assert.deepEqual(read(3), ['cursor:59', 'cursor:61']);
+});
+
 test('configured Windows hooks feed Grok, Antigravity and Cursor sessions', { skip: process.platform !== 'win32' }, (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session pet events '));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

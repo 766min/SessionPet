@@ -1,8 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { HOOK_PROVIDERS, hookRoot, hookEnabled } = require('./setup');
-const { RECENT_HISTORY_MS } = require('../../core/session-policy');
+const { isRecentSession, RECENT_HISTORY_MS } = require('../../core/session-policy');
 
+const HOOK_RETENTION_MS = 3 * 60 * 60 * 1000;
 const MAX_TAIL = 64 * 1024;
 const STALE_WORK_MS = 30 * 60 * 1000;
 const LOG_NAME = /^([0-9a-f]{64})(\.v2)?\.jsonl$/i;
@@ -30,7 +31,7 @@ function cleanHookLogs({ root = hookRoot(), now = Date.now(), clear = false } = 
       const file = path.join(dir, entry.name);
       try {
         const stat = fs.lstatSync(file);
-        if (stat.isFile() && (clear || now - stat.mtimeMs >= RECENT_HISTORY_MS)) fs.unlinkSync(file);
+        if (stat.isFile() && (clear || now - stat.mtimeMs >= HOOK_RETENTION_MS)) fs.unlinkSync(file);
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
@@ -38,9 +39,7 @@ function cleanHookLogs({ root = hookRoot(), now = Date.now(), clear = false } = 
   }
 }
 
-function readTail(file, now) {
-  const stat = fs.statSync(file);
-  if (now - stat.mtimeMs >= RECENT_HISTORY_MS) return [];
+function readTail(file, stat) {
   const start = Math.max(0, stat.size - MAX_TAIL);
   const buffer = Buffer.alloc(stat.size - start);
   const fd = fs.openSync(file, 'r');
@@ -88,7 +87,7 @@ function sessionFromLines(lines, tool, now, { includePrompts = false } = {}) {
 }
 
 function readHookSessions(root = hookRoot(), now = Date.now(), {
-  enabled = (tool) => hookEnabled(tool, root), includePrompts = false,
+  enabled = (tool) => hookEnabled(tool, root), includePrompts = false, historyMs = RECENT_HISTORY_MS,
 } = {}) {
   const sessions = [];
   for (const tool of Object.keys(HOOK_PROVIDERS)) {
@@ -108,12 +107,18 @@ function readHookSessions(root = hookRoot(), now = Date.now(), {
       bySession.get(key)[match[2] ? 1 : 0] = entry.name;
     }
     for (const logs of bySession.values()) {
-      // Keep reading a recent legacy start while the upgraded hook emits subsequent events.
-      const lines = logs.flatMap((file) => {
-        try { return readTail(path.join(dir, file), now); } catch { return []; }
+      const files = logs.flatMap((name) => {
+        const file = path.join(dir, name);
+        try { return [{ file, stat: fs.statSync(file) }]; } catch { return []; }
+      });
+      if (!files.some(({ stat }) => now - stat.mtimeMs < historyMs)) continue;
+      // A recent v2 event can depend on a legacy start from before the selected display window.
+      const lines = files.flatMap(({ file, stat }) => {
+        if (now - stat.mtimeMs >= HOOK_RETENTION_MS) return [];
+        try { return readTail(file, stat); } catch { return []; }
       });
       const session = sessionFromLines(lines, tool, now, { includePrompts });
-      if (session && now - session.lastActivity < RECENT_HISTORY_MS) sessions.push(session);
+      if (session && isRecentSession(session, now, historyMs)) sessions.push(session);
     }
   }
   return sessions;

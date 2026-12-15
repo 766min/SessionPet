@@ -119,3 +119,27 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
   db.close();
   assert.equal(readCodexSessions().some((s) => s.id === 'codex:resumed'), false);
 });
+
+test('Codex scans and returns only rollouts in the selected display window', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-age-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  delete require.cache[require.resolve('../src/providers/codex')];
+  const { readCodexSessions } = require('../src/providers/codex');
+  const now = Date.now();
+  for (const minutes of [59, 61]) {
+    const date = new Date(now - minutes * 60_000);
+    const dir = path.join(home, '.codex', 'sessions', String(date.getFullYear()),
+      String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `rollout-${minutes}.jsonl`);
+    fs.writeFileSync(file, JSON.stringify({
+      timestamp: date.toISOString(), type: 'session_meta',
+      payload: { id: String(minutes), originator: 'Codex Desktop', cwd: home, timestamp: date.toISOString() },
+    }) + '\n');
+    fs.utimesSync(file, date, date);
+  }
+  const read = (hours) => readCodexSessions({ now, historyMs: hours * 3_600_000 }).map((s) => s.id).sort();
+  assert.deepEqual(read(1), ['codex:59']);
+  assert.deepEqual(read(3), ['codex:59', 'codex:61']);
+});
