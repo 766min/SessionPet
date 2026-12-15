@@ -45,21 +45,21 @@ test('the home screen no longer shows any plan limit line', () => {
 });
 
 test('pet size slider: 75-200 in steps of 25, shows its value, sits in the display group', () => {
-  assert.match(html, /<input type="range" id="opt-petSize" min="75" max="200" step="25"/);
-  assert.match(html, /<output id="v-petSize" for="opt-petSize">100%<\/output>/);
-  assert.ok(html.indexOf('id="opt-petSize"') > html.indexOf('>표시<') && html.indexOf('id="opt-petSize"') < html.indexOf('>동작<'));
+  assert.match(html, /<input type="range" id="opt-petScale" min="75" max="200" step="25"/);
+  assert.match(html, /<output id="v-petScale" for="opt-petScale">100%<\/output>/);
+  assert.ok(html.indexOf('id="opt-petScale"') > html.indexOf('>표시<') && html.indexOf('id="opt-petScale"') < html.indexOf('>동작<'));
 });
 
 test('reset confirm lists pet size among the things that go back', () => {
   assert.match(html, /<b>되돌려요<\/b>[^<]*동물 크기/);
   assert.ok(!/<b>그대로 둬요<\/b>[^<]*동물 크기/.test(html));
-  assert.match(read('src/renderer/home/home.js'), /petSize: 100 \}/);
+  assert.match(read('src/renderer/home/home.js'), /petScale: 100 \}/);
 });
 
-test('home sends petSize through the same slider path as opacity and paints its value', () => {
+test('home sends petScale through the same slider path as opacity and paints its value', () => {
   const js = read('src/renderer/home/home.js');
-  assert.match(js, /bindSlider\('petSize', \$\('opt-petSize'\)/);
-  assert.match(js, /\$\('v-petSize'\)\.textContent = `\$\{v\}%`/);
+  assert.match(js, /bindSlider\('petScale', \$\('opt-petScale'\)/);
+  assert.match(js, /\$\('v-petScale'\)\.textContent = `\$\{v\}%`/);
 });
 
 test('pet window scales drawing, emoji and badge with --ps and leaves the bubble alone', () => {
@@ -69,7 +69,7 @@ test('pet window scales drawing, emoji and badge with --ps and leaves the bubble
   assert.match(petCss, /\.badge \{[^}]*calc\(16px \* var\(--ps\)\)/s);
   const bubble = petCss.slice(petCss.indexOf('.bubble {'));
   assert.ok(!/--ps/.test(bubble), 'nothing from the bubble on uses --ps');
-  assert.match(petJs, /v\.petSize[^\n]*Math\.min\(200, Math\.max\(75, v\.petSize\)\) \/ 100/);
+  assert.match(petJs, /v\.petScale[^\n]*Math\.min\(200, Math\.max\(75, v\.petScale\)\) \/ 100/);
 });
 
 test('a cancelled slider gesture releases the drag state and shows the saved value again', () => {

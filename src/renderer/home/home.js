@@ -94,12 +94,12 @@
   }
 
   // ---------- 설정 탭: every change applies at once, there is no save button ----------
-  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petSize: 100 };
+  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100 };
   const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
   let cur = { ...DEFAULTS };     // the values the app has really saved
   const seq = {};                // newest request per key: an older answer never overwrites a newer choice
   let dragging = false;          // the slider is being dragged: do not move it from under the finger
-  let draggingSize = false;      // same for the pet size slider
+  let draggingScale = false;      // same for the pet size slider
   const pending = new Set();     // keys with a request on the way: an old update must not flip them back
 
   function showError(key, msg) { const el = $('e-' + key); if (el) el.textContent = msg || ''; }
@@ -111,12 +111,12 @@
   }
 
   function paintSize(v) {
-    $('v-petSize').textContent = `${v}%`;
-    $('opt-petSize').setAttribute('aria-valuetext', `${v}%`);
+    $('v-petScale').textContent = `${v}%`;
+    $('opt-petScale').setAttribute('aria-valuetext', `${v}%`);
   }
 
   function paintSettings(v) {
-    if (!draggingSize && !pending.has('petSize')) { $('opt-petSize').value = v.petSize; paintSize(v.petSize); }
+    if (!draggingScale && !pending.has('petScale')) { $('opt-petScale').value = v.petScale; paintSize(v.petScale); }
     if (!dragging && !pending.has('bubbleOpacity')) { $('opt-bubbleOpacity').value = v.bubbleOpacity; paintOpacity(v.bubbleOpacity); }
     if (!pending.has('textSize')) {
       for (const r of document.querySelectorAll('input[name="textSize"]')) r.checked = r.value === v.textSize;
@@ -173,7 +173,7 @@
     window.addEventListener('pointerup', () => setTimeout(() => setDragging(false), 0));
   }
   bindSlider('bubbleOpacity', $('opt-bubbleOpacity'), paintOpacity, (on) => { dragging = on; });
-  bindSlider('petSize', $('opt-petSize'), paintSize, (on) => { draggingSize = on; });
+  bindSlider('petScale', $('opt-petScale'), paintSize, (on) => { draggingScale = on; });
   for (const r of document.querySelectorAll('input[name="textSize"]')) {
     r.addEventListener('change', () => { document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[r.value] || 1)); change('textSize', r.value); });
   }
