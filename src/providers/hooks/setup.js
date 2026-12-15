@@ -31,6 +31,22 @@ function saveAtomic(file, content) {
   }
 }
 
+const promptMarker = (root) => path.join(root, 'save-prompts.enabled');
+const hookPromptsEnabled = (root = hookRoot()) => fs.existsSync(promptMarker(root));
+
+function setHookPrompts(enabled, root = hookRoot()) {
+  if (enabled) saveAtomic(promptMarker(root), '');
+  else fs.rmSync(promptMarker(root), { force: true });
+}
+
+function updateHookScript(root = hookRoot()) {
+  const target = path.join(root, 'session-pet-hook.ps1');
+  const script = fs.readFileSync(path.join(__dirname, 'provider-hook.ps1'));
+  try { if (script.equals(fs.readFileSync(target))) return; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  saveAtomic(target, script);
+}
+
 function configureHook(id, enabled, { root = hookRoot(), home = os.homedir() } = {}) {
   if (!Object.hasOwn(HOOK_PROVIDERS, id)) throw new Error('Unknown hook provider');
   if (!enabled) {
@@ -75,11 +91,14 @@ function configureHook(id, enabled, { root = hookRoot(), home = os.homedir() } =
       config.hooks[event] = [...previous, registration];
     }
   }
-  saveAtomic(script, fs.readFileSync(path.join(__dirname, 'provider-hook.ps1')));
+  updateHookScript(root);
   if (existing !== undefined && fs.readFileSync(file, 'utf8') !== existing) throw new Error('Hook settings changed during setup');
   if (existing === undefined && fs.existsSync(file)) throw new Error('Hook settings changed during setup');
   saveAtomic(file, JSON.stringify(config, null, 2) + '\n');
   saveAtomic(marker(id, root), '');
 }
 
-module.exports = { HOOK_PROVIDERS, hookRoot, configPath, hookEnabled, configureHook };
+module.exports = {
+  HOOK_PROVIDERS, hookRoot, configPath, hookEnabled, configureHook,
+  updateHookScript, hookPromptsEnabled, setHookPrompts,
+};

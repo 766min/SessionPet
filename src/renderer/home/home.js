@@ -115,9 +115,24 @@
     login.checked = d.openAtLogin;
     login.disabled = !d.packaged;
     $('login-note').textContent = d.packaged ? '컴퓨터를 켜면 동물들이 바로 나와요' : '설치한 앱에서만 켤 수 있어요';
+    $('opt-hook-prompts').checked = d.hookPrompts;
+    $('opt-hook-prompts').disabled = d.hookControlsDisabled;
+    $('btn-clear-hook-logs').disabled = d.hookControlsDisabled;
+    $('hook-error').textContent = d.hookSetupError || '';
   }
 
   $('opt-login').addEventListener('change', async (e) => render(await window.home.set('openAtLogin', e.target.checked)));
+  $('opt-hook-prompts').addEventListener('change', async (e) => {
+    const result = await window.home.set('hookPrompts', e.target.checked);
+    render(result);
+    $('hook-result').textContent = result.error || '';
+  });
+  $('btn-clear-hook-logs').addEventListener('click', async () => {
+    if (!window.confirm('Grok Build, Antigravity, Cursor의 Session Pet 훅 기록을 모두 지울까요? 도구의 원본 기록과 설정은 그대로예요.')) return;
+    const result = await window.home.set('clearHookLogs', true);
+    render(result);
+    $('hook-result').textContent = result.error || 'Session Pet 훅 기록을 지웠어요.';
+  });
   $('btn-reset').addEventListener('click', () => window.home.resetPositions());
   $('btn-quit').addEventListener('click', () => window.home.quit());
   $('btn-close').addEventListener('click', () => window.close());

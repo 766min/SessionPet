@@ -10,6 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { StringDecoder } = require('node:string_decoder');
 const { RECENT_HISTORY_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 
@@ -17,6 +18,7 @@ const HOME = path.join(os.homedir(), '.claude');
 const SESS_DIR = path.join(HOME, 'sessions');
 const PROJ_DIR = path.join(HOME, 'projects');
 const TAIL_LIMIT = 512 * 1024; // first read of a big log: only the last 512 KB
+const SOURCE_SCAN_LIMIT = 16 * 1024;
 
 const logs = new Map(); // sessionId -> transcript cache
 
@@ -162,7 +164,34 @@ function apply(st, o) {
   }
 }
 
-function readLog(sessionId, cwd, candidateFile) {
+function transcriptEntrypoint(file, size) {
+  const limit = Math.min(size, SOURCE_SCAN_LIMIT);
+  if (!limit) return null;
+  const fd = fs.openSync(file, 'r');
+  const decoder = new StringDecoder('utf8');
+  const chunk = Buffer.alloc(1024);
+  let rest = '';
+  try {
+    for (let offset = 0; offset < limit;) {
+      const count = fs.readSync(fd, chunk, 0, Math.min(chunk.length, limit - offset), offset);
+      if (!count) break;
+      offset += count;
+      const lines = (rest + decoder.write(chunk.subarray(0, count))).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.includes('"entrypoint"')) continue;
+        try {
+          const event = JSON.parse(line);
+          if (!event.isSidechain && (event.type === 'user' || event.type === 'assistant')
+            && typeof event.entrypoint === 'string' && event.entrypoint) return event.entrypoint;
+        } catch {}
+      }
+    }
+  } finally { fs.closeSync(fd); }
+  return null;
+}
+
+function readLog(sessionId, cwd, candidateFile, { skipManaged = false, entrypoint } = {}) {
   let st = logs.get(sessionId);
   if (!st) {
     const file = candidateFile || findLog(sessionId, cwd);
@@ -172,18 +201,32 @@ function readLog(sessionId, cwd, candidateFile) {
     st.skipFirst = st.offset > 0;
     logs.set(sessionId, st);
   }
-  let size;
-  try { size = fs.statSync(st.file).size; } catch { return st; }
+  let stat;
+  try { stat = fs.statSync(st.file); } catch { return skipManaged ? null : st; }
+  const { size, mtimeMs } = stat;
+  if (skipManaged) {
+    if (st.entrypoint === 'openbot') return null;
+    if (typeof entrypoint !== 'string' || !entrypoint) {
+      if (st.source?.size !== size || st.source?.mtimeMs !== mtimeMs) {
+        try { st.source = { size, mtimeMs, entrypoint: transcriptEntrypoint(st.file, size) }; }
+        catch { return null; }
+      }
+      entrypoint = st.source.entrypoint;
+    }
+    // Missing provenance must not allow an unlisted OpenBot transcript to be read.
+    if (!entrypoint || entrypoint === 'openbot' || st.source?.entrypoint === 'openbot') return null;
+  }
   if (size < st.offset) { st.offset = 0; st.rest = ''; st.tokenMessages = null; }
   if (size > st.offset) {
     const fd = fs.openSync(st.file, 'r');
     const buf = Buffer.alloc(size - st.offset);
     fs.readSync(fd, buf, 0, buf.length, st.offset);
     fs.closeSync(fd);
-    st.offset = size;
     const lines = (st.rest + buf.toString('utf8')).split('\n');
     st.rest = lines.pop();
-    if (st.skipFirst) { lines.shift(); st.skipFirst = false; }
+    if (st.skipFirst) lines.shift();
+    st.offset = size;
+    st.skipFirst = false;
     for (const line of lines) {
       if (!line.trim()) continue;
       try { apply(st, JSON.parse(line)); } catch {}
@@ -237,17 +280,23 @@ function recentTranscripts(now) {
   return history;
 }
 
-function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
+function readSessions({ includeClaude = true, includeOpenBot = false, includeHistory = false } = {}) {
+  if (!includeClaude && !includeOpenBot) return [];
   let files = [];
   try { files = fs.readdirSync(SESS_DIR).filter((f) => /^\d+\.json$/.test(f)); } catch {}
-  const out = [], seen = new Set();
+  const out = [], seen = new Set(), managed = new Set();
   for (const f of files) {
     let s;
     try { s = JSON.parse(fs.readFileSync(path.join(SESS_DIR, f), 'utf8')); } catch { continue; }
-    if (!s.sessionId || !Number.isInteger(s.pid) || s.pid <= 0 || !alive(s.pid) || seen.has(s.sessionId)) continue;
+    if (s?.entrypoint === 'openbot') managed.add(s.sessionId);
+    if (!s?.sessionId || !Number.isInteger(s.pid) || s.pid <= 0 || !alive(s.pid) || seen.has(s.sessionId)) continue;
     seen.add(s.sessionId);
-    if (!includeOpenBot && s.entrypoint === 'openbot') continue;
-    const st = readLog(s.sessionId, s.cwd || '') || {};
+    const isBot = s.entrypoint === 'openbot';
+    if (isBot ? !includeOpenBot : !includeClaude) continue;
+    const skipManaged = !includeOpenBot;
+    const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged, entrypoint: s.entrypoint }) || {};
+    const cachedLog = logs.get(s.sessionId);
+    if (skipManaged && (cachedLog?.source?.entrypoint === 'openbot' || cachedLog?.entrypoint === 'openbot')) continue;
     const name = s.nameSource === 'user' ? s.name : null;
     const working = s.status === 'busy';
     // "waiting" = Claude stopped to ask the user something (permission, question, plan approval).
@@ -260,7 +309,7 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
     const current = working ? ([...(st.pendingTools?.values() || [])].at(-1) || st.cur || { kind: '생각', text: 'Thinking' }) : null;
     out.push({
       id: s.sessionId,
-      tool: s.entrypoint === 'openbot' ? 'openbot' : 'claude-code',
+      tool: isBot ? 'openbot' : 'claude-code',
       title: short(name || st.title || s.name || st.prompt || path.basename(s.cwd || ''), 40),
       project: path.basename(s.cwd || ''),
       cwd: s.cwd,
@@ -280,11 +329,11 @@ function readSessions({ includeOpenBot = false, includeHistory = false } = {}) {
       tokens: tokensOf(st.tokenMessages),
     });
   }
-  if (includeHistory) {
+  if (includeClaude && includeHistory) {
     for (const { id, full, mtimeMs } of recentTranscripts(Date.now())) {
-      if (seen.has(id)) continue;
+      if (seen.has(id) || managed.has(id)) continue;
       let st;
-      try { st = readLog(id, '', full); } catch { continue; }
+      try { st = readLog(id, '', full, { skipManaged: !includeOpenBot }); } catch { continue; }
       if (!st?.cwd || st.entrypoint === 'openbot') continue;
       const since = st.lastActivity || mtimeMs;
       out.push({ id, tool: 'claude-code', title: short(st.title || st.prompt || path.basename(st.cwd), 40),

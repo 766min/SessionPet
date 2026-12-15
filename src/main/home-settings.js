@@ -2,7 +2,10 @@ const Skins = require('../core/skins');
 const { takenAnimals, claimAnimal } = require('../core/animal-pick');
 
 // activeIds() lists the LLMs that are switched on and found: only those hold an animal.
-function createHomeSettings({ settings, providerIds, activeIds = () => providerIds, hookProviders, demo, configureHook, saveSettings, refresh, setOpenAtLogin }) {
+function createHomeSettings({
+  settings, providerIds, activeIds = () => providerIds, hookProviders, demo, configureHook,
+  saveSettings, refresh, setOpenAtLogin, setHookPrompts, clearHookLogs,
+}) {
   function commit(changes) {
     if (!saveSettings({ ...settings, ...changes })) return '앱 설정을 저장하지 못했어요. 쓰기 권한을 확인해 주세요.';
     Object.assign(settings, changes);
@@ -43,6 +46,16 @@ function createHomeSettings({ settings, providerIds, activeIds = () => providerI
       return commit({ animals });
     } else if (key === 'openAtLogin') {
       setOpenAtLogin(!!value);
+    } else if (key === 'hookPrompts' || key === 'clearHookLogs') {
+      if (demo) return '데모에서는 훅 기록을 바꿀 수 없어요.';
+      try {
+        if (key === 'hookPrompts' && typeof value === 'boolean') setHookPrompts(value);
+        if (key === 'clearHookLogs' && value === true) clearHookLogs();
+      } catch {
+        refresh();
+        return '훅 기록 설정이나 정리를 완료하지 못했어요. 쓰기 권한을 확인한 뒤 다시 시도해 주세요.';
+      }
+      refresh();
     }
     return null;
   };

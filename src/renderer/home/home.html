@@ -19,7 +19,7 @@
     <section aria-labelledby="h-llm">
       <h2 id="h-llm">MY LLMS</h2>
       <p class="hint">쓰는 LLM을 켜면 그 세션마다 동물이 생겨요. 이 컴퓨터 안의 기록만 읽어요. 동물은 LLM마다 골라서 언제든 바꿀 수 있어요.</p>
-      <p class="hint">Grok Build, Antigravity, Cursor를 켜면 작업 상태와 짧은 요청 내용을 이 PC에 기록해요.</p>
+      <p class="hint">Grok Build, Antigravity, Cursor를 켜면 작업 상태를 이 PC에 기록해요.</p>
       <div id="provider-error" role="alert"></div>
       <ul id="providers" class="providers"></ul>
     </section>
@@ -35,7 +35,17 @@
           <div><b>동물 자리 초기화</b><span class="muted">모든 동물을 화면 오른쪽 아래로 모아요</span></div>
           <button id="btn-reset" class="btn">초기화</button>
         </li>
+        <li>
+          <div><b>훅에 요청 내용 저장</b><span class="muted">켜면 새 요청의 앞 400자를 이 PC의 Session Pet 훅 기록에 저장해요.</span></div>
+          <label class="switch"><input type="checkbox" id="opt-hook-prompts"><i></i><span class="sr">훅에 요청 내용 저장</span></label>
+        </li>
+        <li>
+          <div><b>Session Pet 훅 기록 지우기</b><span class="muted">Grok Build, Antigravity, Cursor의 Session Pet 기록만 지워요. 새 기록은 마지막 활동 3시간 뒤 자동 정리하고, 이전 버전 기록은 직접 지울 수 있어요.</span></div>
+          <button id="btn-clear-hook-logs" class="btn">기록 지우기</button>
+        </li>
       </ul>
+      <div id="hook-error" role="alert"></div>
+      <div id="hook-result" role="status"></div>
     </section>
   </main>
 
