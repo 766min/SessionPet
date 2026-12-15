@@ -27,4 +27,12 @@ function displaySettings(saved) {
   ]));
 }
 
-module.exports = { DISPLAY_DEFAULTS, displaySettings, validDisplaySetting };
+// The display the pets live on after F8. It is saved in settings.json but is not a display setting:
+// it is not in DISPLAY_DEFAULTS, so "reset settings" leaves it alone.
+function validReferenceDisplay(value) {
+  return Boolean(value) && typeof value === 'object' && Number.isInteger(value.id)
+    && ['x', 'y', 'width', 'height'].every((key) => Number.isInteger(value[key]))
+    && value.width > 0 && value.height > 0;
+}
+
+module.exports = { DISPLAY_DEFAULTS, displaySettings, validDisplaySetting, validReferenceDisplay };
