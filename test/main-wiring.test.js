@@ -326,7 +326,7 @@ test('arranged positions reopen separately and row changes close bubbles without
   const freeSnapshot = JSON.stringify(files.get('positions.json'));
   assert.deepEqual(basketFree, [350, 400]);
   const from = [];
-  current.win.setPosition = (x, y) => from.push([x, y]);
+  current.win.setBounds = ({ x, y }) => from.push([x, y]);
   current.open = true;
   settings.arrangeMode = true;
   refreshPets(read);
@@ -422,4 +422,39 @@ test('old settings gain missing defaults and reset only changes display settings
   assert.deepEqual({ ...saved.at(-1).providers }, olderSettings.providers);
   assert.equal(saved.at(-1).animals.claude, 'cat');
   assert.deepEqual(files.get('positions.json'), oldPositions);
+});
+
+
+test('an arranged pet stays on screen during a drag when a waiting session takes priority', () => {
+  const main = loadPetRefresh('chick', {}, 800, { 'settings.json': { arrangeMode: true } });
+  main.display.workArea.width = 128;
+  const session = (id, state) => ({ id, state, since: main.clock.now, tool: 'openbot' });
+  const working = session('working', 'working');
+  const waiting = session('waiting', 'waiting');
+  main.refreshPets(() => [working]);
+  const pet = main.pets.get(working.id);
+  pet.win.webContents.id = 'working';
+  const event = { sender: { id: 'working' } };
+  main.ipc.emit('drag-start', event, { x: 0, y: 0 });
+  main.ipc.emit('drag-move', event, { x: 30, y: -100 });
+  main.setSessions([working, waiting]);
+  main.refreshPets(() => [working, waiting]);
+  assert.equal(main.pets.get(working.id), pet);
+  assert.ok(!main.pets.has(waiting.id));
+  main.ipc.emit('drag-end', event, true);
+  assert.ok(!main.pets.has(working.id));
+  assert.ok(main.pets.has(waiting.id));
+});
+
+test('restoring free placement after a display disconnect avoids overlap and preserves stored coordinates', () => {
+  const free = { one: { x: -400, y: 400 }, two: { x: -300, y: 400 } };
+  const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode: true } });
+  const { overlaps } = require('../src/core/pet-placement');
+  const list = Object.keys(free).map((id) => ({ id, state: 'working', since: main.clock.now, tool: 'openbot' }));
+  main.refreshPets(() => list);
+  main.settings.arrangeMode = false;
+  main.refreshPets(() => list);
+  main.flush();
+  assert.equal(overlaps(main.pets.get('one').pos, main.pets.get('two').pos), false);
+  assert.deepEqual(main.files.get('positions.json'), free);
 });

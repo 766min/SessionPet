@@ -146,7 +146,7 @@ function movePets() {
       y: Math.round(from.y + (to.y - from.y) * ease),
     };
     // The window keeps its size and renderer while it moves.
-    pet.win.setPosition(pet.pos.x, pet.pos.y);
+    pet.win.setBounds({ ...pet.pos, width: CAT_W, height: CAT_H });
     if (t === 1) motions.delete(pet);
   }
   if (motions.size) motionTimer = setTimeout(movePets, 16);
@@ -296,7 +296,7 @@ function refreshPets(readSessions) {
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
   const { visible, resting, targets } = arranged
-    ? arrangePets(partition.visible, partition.resting, screen.getPrimaryDisplay().workArea, BASKET_ID)
+    ? arrangePets(partition.visible, partition.resting, screen.getPrimaryDisplay().workArea, BASKET_ID, drag?.p.id)
     : partition;
   if (targets) saveRow(targets);
   applyWindowSettings();
@@ -312,7 +312,7 @@ function refreshPets(readSessions) {
     s.palette = pickSkin(Skins.paletteNames(s.animal), s.animal, worn);
     worn.push(s);
   }
-  if (resting.length) {
+  if (resting.length || drag?.p.id === BASKET_ID) {
     visible.push({
       id: BASKET_ID,
       title: '쉬는 세션',
@@ -324,6 +324,7 @@ function refreshPets(readSessions) {
     });
   }
   const alive = new Set(visible.map((s) => s.id));
+  if (arranged && drag) alive.add(drag.p.id);
   for (const [id, pet] of pets) {
     if (alive.has(id)) continue;
     if (drag?.p === pet) {
@@ -353,9 +354,7 @@ function refreshPets(readSessions) {
     const basket = pets.get(BASKET_ID);
     const yieldCorner = !arranged && existing && basket && existing !== basket
       && firstBasket && overlaps(existing.pos, basket.pos);
-    const previousFreeSpot = transition && !arranged && savedSpot(s.id);
-    const target = targets?.[s.id] ?? (previousFreeSpot ? clampCat(previousFreeSpot) : null)
-      ?? ((transition || !existing || yieldCorner)
+    const target = targets?.[s.id] ?? ((transition || !existing || yieldCorner)
       ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos))
       : null);
     const pet = existing || createPet(s, target);
@@ -530,10 +529,7 @@ function connectMessages() {
     savePlacement: (pet) => {
       if (!appliedArrangeMode && !DEMO && !SHOT) savePetPlacement(pet);
     },
-    finishDrag: (pet, moved) => {
-      if (appliedArrangeMode !== settings.arrangeMode) tick();
-      else if (appliedArrangeMode && moved && arrangedPositions[pet.id]) placePet(pet, arrangedPositions[pet.id], pet.open);
-    },
+    finishDrag: () => { if (appliedArrangeMode || settings.arrangeMode) tick(); },
     stopMoving: (pet) => {
       const motion = motions.get(pet);
       if (motion) pet.pos = motion.to;

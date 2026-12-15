@@ -20,7 +20,7 @@ function basketPosition(area) {
 const priority = { waiting: 0, working: 1 };
 const overlaps = (a, b) => Math.abs(a.x - b.x) < PET_WIDTH && Math.abs(a.y - b.y) < PET_HEIGHT;
 
-function arrangePets(visible, resting, area, basketId) {
+function arrangePets(visible, resting, area, basketId, heldId) {
   const basket = basketPosition(area);
   const capacity = Math.floor((basket.x - area.x) / ROW_STEP);
   const ordered = [...visible].sort((a, b) => (
@@ -28,6 +28,12 @@ function arrangePets(visible, resting, area, basketId) {
     || (b.lastActivity ?? b.since) - (a.lastActivity ?? a.since)
     || a.id.localeCompare(b.id)
   ));
+  const held = ordered.findIndex(({ id }) => id === heldId);
+  // Leave the dragged window alive when a newer session would push it out.
+  if (capacity && held >= capacity) {
+    const [dragged] = ordered.splice(held, 1);
+    ordered.splice(capacity - 1, 0, dragged);
+  }
   const row = ordered.slice(0, capacity);
   const targets = Object.fromEntries(row.map(({ id }, index) => [
     id, { x: basket.x - (index + 1) * ROW_STEP, y: basket.y },
