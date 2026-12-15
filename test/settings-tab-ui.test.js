@@ -71,3 +71,8 @@ test('pet window scales drawing, emoji and badge with --ps and leaves the bubble
   assert.ok(!/--ps/.test(bubble), 'nothing from the bubble on uses --ps');
   assert.match(petJs, /v\.petSize[^\n]*Math\.min\(200, Math\.max\(75, v\.petSize\)\) \/ 100/);
 });
+
+test('a cancelled slider gesture releases the drag state and shows the saved value again', () => {
+  const js = read('src/renderer/home/home.js');
+  assert.match(js, /addEventListener\('pointercancel', \(\) => \{ clearTimeout\(sendTimer\); sendTimer = null; setDragging\(false\); paintSettings\(cur\); \}\)/);
+});

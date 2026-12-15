@@ -168,6 +168,8 @@
     el.addEventListener('input', () => { paint(Number(el.value)); send(false); });
     el.addEventListener('change', () => { setDragging(false); send(true); });
     el.addEventListener('blur', () => setDragging(false));
+    // a cancelled touch or pen gesture sends no change: drop the pending send and show the saved value again
+    el.addEventListener('pointercancel', () => { clearTimeout(sendTimer); sendTimer = null; setDragging(false); paintSettings(cur); });
     window.addEventListener('pointerup', () => setTimeout(() => setDragging(false), 0));
   }
   bindSlider('bubbleOpacity', $('opt-bubbleOpacity'), paintOpacity, (on) => { dragging = on; });
