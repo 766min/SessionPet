@@ -94,11 +94,12 @@
   }
 
   // ---------- 설정 탭: every change applies at once, there is no save button ----------
-  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false };
+  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100 };
   const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
   let cur = { ...DEFAULTS };     // the values the app has really saved
   const seq = {};                // newest request per key: an older answer never overwrites a newer choice
   let dragging = false;          // the slider is being dragged: do not move it from under the finger
+  let draggingScale = false;      // same for the pet size slider
   const pending = new Set();     // keys with a request on the way: an old update must not flip them back
 
   function showError(key, msg) { const el = $('e-' + key); if (el) el.textContent = msg || ''; }
@@ -109,7 +110,13 @@
     document.documentElement.style.setProperty('--pv-a', String(v / 100));
   }
 
+  function paintSize(v) {
+    $('v-petScale').textContent = `${v}%`;
+    $('opt-petScale').setAttribute('aria-valuetext', `${v}%`);
+  }
+
   function paintSettings(v) {
+    if (!draggingScale && !pending.has('petScale')) { $('opt-petScale').value = v.petScale; paintSize(v.petScale); }
     if (!dragging && !pending.has('bubbleOpacity')) { $('opt-bubbleOpacity').value = v.bubbleOpacity; paintOpacity(v.bubbleOpacity); }
     if (!pending.has('textSize')) {
       for (const r of document.querySelectorAll('input[name="textSize"]')) r.checked = r.value === v.textSize;
@@ -148,20 +155,25 @@
     renderIfState(result);
   }
 
-  const slider = $('opt-bubbleOpacity');
-  let sendTimer = null, lastSent = 0;
-  // while dragging, the pet bubble follows about ten times a second, and the final value is always sent on release
-  function sendOpacity(final) {
-    clearTimeout(sendTimer);
-    const run = () => { lastSent = Date.now(); sendTimer = null; change('bubbleOpacity', Number(slider.value)); };
-    const wait = 100 - (Date.now() - lastSent);
-    if (final || wait <= 0) run(); else sendTimer = setTimeout(run, wait);
+  // one slider: while dragging the pets follow about ten times a second, and the final value is always sent on release
+  function bindSlider(key, el, paint, setDragging) {
+    let sendTimer = null, lastSent = 0;
+    function send(final) {
+      clearTimeout(sendTimer);
+      const run = () => { lastSent = Date.now(); sendTimer = null; change(key, Number(el.value)); };
+      const wait = 100 - (Date.now() - lastSent);
+      if (final || wait <= 0) run(); else sendTimer = setTimeout(run, wait);
+    }
+    el.addEventListener('pointerdown', () => setDragging(true));
+    el.addEventListener('input', () => { paint(Number(el.value)); send(false); });
+    el.addEventListener('change', () => { setDragging(false); send(true); });
+    el.addEventListener('blur', () => setDragging(false));
+    // a cancelled touch or pen gesture sends no change: drop the pending send and show the saved value again
+    el.addEventListener('pointercancel', () => { clearTimeout(sendTimer); sendTimer = null; setDragging(false); paintSettings(cur); });
+    window.addEventListener('pointerup', () => setTimeout(() => setDragging(false), 0));
   }
-  slider.addEventListener('pointerdown', () => { dragging = true; });
-  slider.addEventListener('input', () => { paintOpacity(Number(slider.value)); sendOpacity(false); });
-  slider.addEventListener('change', () => { dragging = false; sendOpacity(true); });
-  slider.addEventListener('blur', () => { dragging = false; });
-  window.addEventListener('pointerup', () => setTimeout(() => { dragging = false; }, 0));
+  bindSlider('bubbleOpacity', $('opt-bubbleOpacity'), paintOpacity, (on) => { dragging = on; });
+  bindSlider('petScale', $('opt-petScale'), paintSize, (on) => { draggingScale = on; });
   for (const r of document.querySelectorAll('input[name="textSize"]')) {
     r.addEventListener('change', () => { document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[r.value] || 1)); change('textSize', r.value); });
   }
