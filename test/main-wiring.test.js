@@ -127,6 +127,68 @@ for (const [animal, first, second, third] of [
   });
 }
 
+test('a lone rabbit restores its saved spot skin on startup', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    rabbit: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+  });
+  refreshPets(() => []);
+  refreshPets(() => [{ id: 'rabbit', tool: 'openbot', state: 'working', since: clock.now }]);
+  assert.equal(pets.get('rabbit').palette, 'spot');
+});
+
+test('startup reserves saved rabbit skins oldest first before filling free skins', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    older: { x: 400, y: 650, animal: 'rabbit', palette: 'spot' },
+    newer: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+    savedWhite: { x: 600, y: 650, animal: 'rabbit', palette: 'white' },
+  });
+  const sessions = ['newer', 'older', 'savedWhite'].map((id, index) => ({
+    id, tool: 'openbot', state: 'working', since: clock.now,
+    startedAt: clock.now - 1000 * index,
+  }));
+  refreshPets(() => sessions);
+  assert.equal(pets.get('older').palette, 'spot');
+  assert.equal(pets.get('newer').palette, 'cream');
+  assert.equal(pets.get('savedWhite').palette, 'white');
+});
+
+test('startup uses the first free rabbit skins for missing or incompatible saved skins', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    invalid: { x: 500, y: 650, animal: 'rabbit', palette: 'obsolete' },
+    otherAnimal: { x: 600, y: 650, animal: 'cat', palette: 'spot' },
+  });
+  const ids = ['missing', 'invalid', 'otherAnimal'];
+  refreshPets(() => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: clock.now })));
+  assert.deepEqual(ids.map((id) => pets.get(id).palette), ['white', 'cream', 'strawberry']);
+});
+
+test('a white rabbit entering the basket frees white while the cream rabbit keeps cream', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {});
+  const rabbit = (id) => ({ id, tool: 'openbot', state: 'working', since: clock.now });
+  const white = rabbit('white');
+  const cream = rabbit('cream');
+  const resting = { ...white, state: 'idle', since: clock.now - 30 * 60_000 };
+  refreshPets(() => [white, cream]);
+  assert.equal(pets.get('white').palette, 'white');
+  refreshPets(() => [resting, cream]);
+  assert.equal(pets.has('white'), false);
+  assert.equal(pets.get('cream').palette, 'cream');
+  refreshPets(() => [resting, cream, rabbit('new')]);
+  assert.equal(pets.get('cream').palette, 'cream');
+  assert.equal(pets.get('new').palette, 'white');
+});
+
+test('a rabbit returning from the startup basket takes the first free skin', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    rabbit: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+  });
+  const rabbit = { id: 'rabbit', tool: 'openbot', state: 'working', since: clock.now };
+  refreshPets(() => [{ ...rabbit, state: 'idle', since: clock.now - 30 * 60_000 }]);
+  assert.equal(pets.get('resting-basket').session.resting[0].palette, 'spot');
+  refreshPets(() => [rabbit]);
+  assert.equal(pets.get('rabbit').palette, 'white');
+});
+
 test('a gray hamster keeps its basket preview after a position reset and another refresh', () => {
   const now = Date.now();
   const first = { id: 'first', tool: 'openbot', state: 'working', since: now - 1000 };

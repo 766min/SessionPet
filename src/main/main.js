@@ -62,6 +62,7 @@ const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
 let arrangedPositions = {}, appliedArrangeMode = false;
+let initialSkinAssignment = true;
 let appliedSettings = { ...DISPLAY_DEFAULTS };
 let motionTimer, displayTimer;
 const motions = new Map();
@@ -404,7 +405,20 @@ function refreshPets(readSessions) {
     s.palette = old.palette;
     worn.push(s);
   }
-  for (const s of visible.filter((s) => !s.palette).sort(byAge)) {
+  const newcomers = visible.filter((s) => !s.palette).sort(byAge);
+  if (initialSkinAssignment && (visible.length || resting.length)) {
+    // A basket-only startup also ends restoration so waking pets get a free skin.
+    initialSkinAssignment = false;
+    for (const s of newcomers) {
+      const saved = positions[s.id];
+      if (saved?.animal !== s.animal || !Skins.paletteNames(s.animal).includes(saved.palette)) continue;
+      if (worn.some((pet) => pet.animal === s.animal && pet.palette === saved.palette)) continue;
+      s.palette = saved.palette;
+      worn.push(s);
+    }
+  }
+  for (const s of newcomers) {
+    if (s.palette) continue;
     s.palette = pickSkin(Skins.paletteNames(s.animal), s.animal, worn);
     worn.push(s);
   }
