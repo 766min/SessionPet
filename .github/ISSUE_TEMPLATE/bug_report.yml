@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: 버전
-      description: 홈 창에 보이는 버전을 적어 주세요.
+      description: 홈 창에 보이는 버전이나 받은 설치 파일 이름을 적어 주세요. 둘 다 모르면 "모름"이라고 적어 주세요.
       placeholder: 예) 0.1.0-beta.3
     validations:
       required: true
