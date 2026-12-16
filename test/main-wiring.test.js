@@ -189,6 +189,22 @@ test('a rabbit returning from the startup basket takes the first free skin', () 
   assert.equal(pets.get('rabbit').palette, 'white');
 });
 
+test('a saved rabbit restores its startup skin when its provider is read later', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    rabbit: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+  });
+  const first = { id: 'first', tool: 'claude-code', state: 'working', since: clock.now };
+  const rabbit = { id: 'rabbit', tool: 'openbot', state: 'working', since: clock.now };
+  refreshPets(() => [first]);
+  refreshPets(() => [first, rabbit]);
+  assert.equal(pets.get('rabbit').palette, 'spot');
+
+  refreshPets(() => [first, { ...rabbit, state: 'idle', since: clock.now - 30 * 60_000 }]);
+  assert.equal(pets.has('rabbit'), false);
+  refreshPets(() => [first, rabbit]);
+  assert.equal(pets.get('rabbit').palette, 'white');
+});
+
 test('a gray hamster keeps its basket preview after a position reset and another refresh', () => {
   const now = Date.now();
   const first = { id: 'first', tool: 'openbot', state: 'working', since: now - 1000 };
