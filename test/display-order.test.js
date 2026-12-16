@@ -411,3 +411,23 @@ test('reset settings does not forget the reference display, and an unusable save
   const damaged = start({ settings: { referenceDisplay: { id: 'x' } } }, ['a']);
   assert.equal(inside(at(damaged.env, 'a'), main), true);
 });
+
+test('after F8, a Shift-drag groups the pets and basket of the display they were moved to', () => {
+  const positions = {
+    a: { x: 640, y: 380, animal: 'chick', palette: 'default' },
+    b: { x: 100, y: 100, animal: 'chick', palette: 'default' },
+    'resting-basket': { x: 1100, y: 600, animal: 'basket', palette: 'default' },
+  };
+  const { env } = start({ positions }, ['a', 'b'], true);
+  f8(env, 'a');
+  const before = { a: at(env, 'a'), b: at(env, 'b'), basket: at(env, 'resting-basket') };
+  for (const spot of Object.values(before)) assert.equal(inside(spot, right), true);
+  const id = env.pets.get('a').win.webContents.id;
+  env.electron.ipcMain.emit('drag-start', { sender: { id } }, { x: 0, y: 0, shift: true });
+  env.electron.ipcMain.emit('drag-move', { sender: { id } }, { x: -30, y: -20 });
+  for (const [name, from] of Object.entries(before)) assert.deepEqual(at(env, name === 'basket' ? 'resting-basket' : name), { x: from.x - 30, y: from.y - 20 }, name);
+  env.electron.ipcMain.emit('drag-end', { sender: { id } }, true);
+  const saved = env.files.get('positions.json');
+  assert.deepEqual({ x: saved.b.x, y: saved.b.y }, { x: before.b.x - 30, y: before.b.y - 20 });
+  assert.deepEqual({ x: saved['resting-basket'].x, y: saved['resting-basket'].y }, { x: before.basket.x - 30, y: before.basket.y - 20 });
+});
