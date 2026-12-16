@@ -487,3 +487,217 @@ test('restoring free placement after a display disconnect avoids overlap and pre
   assert.equal(overlaps(main.pets.get('two').pos, main.pets.get('onScreen').pos), false);
   assert.deepEqual(main.files.get('positions.json'), free);
 });
+
+// Two displays side by side; pets a and b and the basket stand on the left one, c on the right one.
+function loadShiftDrag(files = {}, rightHeight = 800) {
+  const now = Date.now();
+  const main = loadPetRefresh('chick', { a: { x: 100, y: 300 }, b: { x: 400, y: 500 }, c: { x: 1500, y: 300 }, d: { x: 1800, y: 400 } }, 800, files);
+  const left = { id: 1, workArea: { x: 0, y: 0, width: 1280, height: 800 } };
+  const right = { id: 2, workArea: { x: 1280, y: 0, width: 1280, height: rightHeight } };
+  main.screen.getDisplayNearestPoint = (point) => (point.x >= 1280 ? right : left);
+  main.screen.getAllDisplays = () => [left, right];
+  main.screen.getPrimaryDisplay = () => left;
+  const session = (id, state = 'working', minutesAgo = 0) => ({ id, tool: 'openbot', state, since: now - minutesAgo * 60_000 });
+  const list = [session('a'), session('b'), session('c'), session('d'), session('rest', 'idle', 30)];
+  main.setSessions(list);
+  main.refreshPets(() => list);
+  for (const pet of main.pets.values()) { pet.win.webContents.id = pet.id; pet.win.webContents.emit('did-finish-load'); }
+  const pos = (id) => ({ ...main.pets.get(id).pos });
+  const drag = (id, moves, shift, end = true) => {
+    const event = { sender: { id } };
+    main.ipc.emit('drag-start', event, { x: 0, y: 0, shift });
+    for (const move of moves) main.ipc.emit('drag-move', event, move);
+    if (end) main.ipc.emit('drag-end', event, true);
+  };
+  const writes = [];
+  const set = main.files.set.bind(main.files);
+  main.files.set = (key, value) => { if (key === 'positions.json') writes.push(JSON.parse(JSON.stringify(value))); return set(key, value); };
+  return { ...main, pos, drag, writes };
+}
+
+test('Shift-drag moves the pets and basket of the same display together and leaves the other display alone', () => {
+  const t = loadShiftDrag();
+  assert.ok(t.pets.has('resting-basket'));
+  const before = Object.fromEntries(['a', 'b', 'c', 'resting-basket'].map((id) => [id, t.pos(id)]));
+  t.drag('a', [{ x: -30, y: -20 }, { x: -60, y: -40 }], true);
+  for (const id of ['a', 'b', 'resting-basket']) assert.deepEqual(t.pos(id), { x: before[id].x - 60, y: before[id].y - 40 });
+  assert.deepEqual(t.pos('c'), before.c);
+});
+
+test('Shift-drag stops the whole group at the edge of the display and keeps its shape', () => {
+  const t = loadShiftDrag();
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('b', [{ x: -2000, y: 0 }], true);
+  assert.deepEqual(t.pos('a'), { x: 0, y: before.a.y });
+  assert.deepEqual(t.pos('b'), { x: before.b.x - before.a.x, y: before.b.y });
+  assert.deepEqual(t.pos('resting-basket'), { x: before.basket.x - before.a.x, y: before.basket.y });
+  assert.equal(t.pos('c').x >= 1280, true);
+});
+
+test('Shift-drag carries the whole group to the next display and keeps its shape', () => {
+  const t = loadShiftDrag();
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 600, y: 0 }, { x: 1300, y: 0 }], true);
+  for (const name of Object.keys(before)) {
+    const now = t.pos(name === 'basket' ? 'resting-basket' : name);
+    assert.equal(now.x >= 1280 && now.x + 56 <= 2560, true, name);
+    assert.equal(now.x - t.pos('a').x, before[name].x - before.a.x, name);
+    assert.equal(now.y, before[name].y, name);
+  }
+  assert.equal(t.pos('c').x, 1500);
+});
+
+test('Shift-drag stops the group at the edge of the next display, which can be lower than the first one', () => {
+  const t = loadShiftDrag({}, 600);
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 1300, y: 0 }, { x: 5000, y: 0 }], true);
+  const now = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  assert.equal(Math.max(...Object.values(now).map((p) => p.x)), 2560 - 56);
+  assert.equal(Math.max(...Object.values(now).map((p) => p.y)), 600 - 68);
+  for (const name of Object.keys(now)) {
+    assert.equal(now[name].x - now.a.x, before[name].x - before.a.x, name);
+    assert.equal(now[name].y - now.a.y, before[name].y - before.a.y, name);
+  }
+});
+
+test('Shift-drag dropped on the next display saves the pets once and makes that display the home display', () => {
+  const t = loadShiftDrag();
+  t.writes.length = 0;
+  t.drag('a', [{ x: 700, y: 0 }, { x: 1300, y: 0 }], true, false);
+  assert.equal(t.writes.length, 0);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, t.pos('a').x);
+  assert.equal(t.files.get('settings.json').referenceDisplay.id, 2);
+});
+
+test('Shift-drag does not enter a display that is too small for the whole group; it stays on the last display that fits', () => {
+  const t = loadShiftDrag({}, 300);
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 1300, y: 0 }, { x: 1500, y: 0 }], true);
+  for (const name of Object.keys(before)) {
+    const now = t.pos(name === 'basket' ? 'resting-basket' : name);
+    assert.equal(now.x < 1280, true, name);
+    assert.equal(now.x - t.pos('a').x, before[name].x - before.a.x, name);
+    assert.equal(now.y - t.pos('a').y, before[name].y - before.a.y, name);
+  }
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag inside a display other than the home display does not change the home display', () => {
+  const t = loadShiftDrag();
+  t.drag('c', [{ x: 40, y: 10 }], true);
+  assert.equal(t.pos('c').x, 1540);
+  assert.equal(t.pos('d').x, 1840);
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag that ends on the same display leaves the home display alone', () => {
+  const t = loadShiftDrag();
+  t.drag('a', [{ x: -20, y: 0 }], true);
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag saves every moved pet in one write when the drag ends', () => {
+  const t = loadShiftDrag();
+  t.writes.length = 0;
+  t.drag('a', [{ x: -10, y: 0 }, { x: -20, y: 0 }, { x: -40, y: 0 }], true, false);
+  assert.equal(t.writes.length, 0);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 60);
+  assert.equal(t.writes[0].b.x, 360);
+  assert.ok(t.writes[0]['resting-basket']);
+});
+
+test('Shift-drag closes the bubbles of the other pets but keeps the dragged pet open', () => {
+  const t = loadShiftDrag();
+  t.pets.get('a').open = true;
+  t.pets.get('b').open = true;
+  t.drag('a', [{ x: 20, y: 0 }], true);
+  assert.equal(t.pets.get('a').open, true);
+  assert.equal(t.pets.get('b').open, false);
+});
+
+test('dragging without Shift moves one pet only, as before', () => {
+  const t = loadShiftDrag();
+  const before = { b: t.pos('b'), c: t.pos('c'), basket: t.pos('resting-basket') };
+  t.writes.length = 0;
+  t.drag('a', [{ x: 25, y: 10 }], false);
+  assert.deepEqual(t.pos('a'), { x: 125, y: 310 });
+  assert.deepEqual([t.pos('b'), t.pos('c'), t.pos('resting-basket')], [before.b, before.c, before.basket]);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 125);
+  assert.equal(t.writes[0].b.x, 400);
+});
+
+test('a lone pet with Shift held drags like a normal drag', () => {
+  const t = loadShiftDrag();
+  t.drag('c', [{ x: 10, y: 10 }], true);
+  assert.deepEqual(t.pos('c'), { x: 1510, y: 310 });
+});
+
+test('Shift does not group pets while arrange mode is on', () => {
+  const t = loadShiftDrag({ 'settings.json': { arrangeMode: true } });
+  const before = { b: t.pos('b'), c: t.pos('c'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 25, y: 10 }], true, false);
+  assert.deepEqual([t.pos('b'), t.pos('c'), t.pos('resting-basket')], [before.b, before.c, before.basket]);
+});
+
+test('a pet that leaves during a Shift-drag drops out of the group without an error', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'a' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  t.refreshPets(() => list(['a', 'c']));
+  assert.ok(!t.pets.has('b'));
+  assert.doesNotThrow(() => t.ipc.emit('drag-move', event, { x: -30, y: 0 }));
+  assert.equal(t.pos('a').x, 70);
+  t.writes.length = 0;
+  assert.doesNotThrow(() => t.ipc.emit('drag-end', event, true));
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 70);
+});
+
+test('a new window with the same id is not moved or saved by the old group', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'a' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  const old = t.pets.get('b');
+  t.refreshPets(() => list(['a', 'c']));
+  t.refreshPets(() => list(['a', 'b', 'c']));
+  const fresh = t.pets.get('b');
+  assert.notEqual(fresh, old);
+  const spot = { ...fresh.pos };
+  t.ipc.emit('drag-move', event, { x: -30, y: 0 });
+  assert.equal(fresh.pos.x, spot.x);
+  assert.equal(fresh.pos.y, spot.y);
+  t.writes.length = 0;
+  t.ipc.emit('drag-end', event, true);
+  assert.equal(t.writes[0].b.x, spot.x);
+});
+
+test('starting a Shift-drag leaves the windows of the other display untouched', () => {
+  const t = loadShiftDrag();
+  const bounds = [];
+  t.pets.get('c').win.setBounds = (next) => bounds.push(next);
+  t.drag('a', [{ x: -20, y: 0 }], true);
+  assert.deepEqual(bounds, []);
+});
+
+test('a pet at the edge leaving mid-drag no longer limits the rest of the group', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'b' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  t.refreshPets(() => list(['b', 'c']));
+  t.ipc.emit('drag-move', event, { x: -150, y: 0 });
+  assert.equal(t.pets.get('b').pos.x, 250);
+});

@@ -73,7 +73,7 @@
     if (e.button !== 0 || down) return;
     down = { x: e.screenX, y: e.screenY, pointerId: e.pointerId }; moved = false;
     catEl.setPointerCapture(e.pointerId);
-    pet.dragStart({ x: e.clientX, y: e.clientY, cursor: true });
+    pet.dragStart({ x: e.clientX, y: e.clientY, cursor: true, shift: e.shiftKey });
     syncHit();
   });
   catEl.addEventListener('pointermove', (e) => {
