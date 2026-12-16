@@ -1,0 +1,30 @@
+name: 제안·수정 요청
+description: 있었으면 하는 기능이나 바꿨으면 하는 점을 알려 주세요.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        공개 저장소예요. 사용자 이름이 든 경로, 개인 설정 값, 로그 원문은 빼 주세요.
+        보류 라벨이 붙은 이슈에 같은 내용이 있으면 거기 댓글로 남겨 주세요.
+  - type: textarea
+    id: what
+    attributes:
+      label: 무엇을 원하나요
+      description: 있었으면 하는 기능이나 바꿨으면 하는 점을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 왜 필요한가요
+      description: 지금 무엇이 불편한지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: when
+    attributes:
+      label: 어떤 상황에서 쓰나요
+      description: 언제, 어떻게 쓰고 싶은지 적어 주세요.
+    validations:
+      required: true
