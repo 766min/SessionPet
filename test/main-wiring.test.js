@@ -728,6 +728,18 @@ test('losing focus closes the open bubble and sends the closed layout', () => {
   assert.equal(t.sent.filter((m) => m.channel === 'layout').at(-1).data.open, false);
 });
 
+test('turning the option back on closes the bubbles that were opened while it was off', () => {
+  const t = openForBlur(false);
+  t.pets.get('b').open = true;
+  const sessions = [...t.pets.values()].map((pet) => pet.session).filter(Boolean);
+  t.settings.closeBubbleOnOutside = true;
+  t.refreshPets(() => sessions);
+  t.flush();
+  assert.equal(t.pet.open, false);
+  assert.equal(t.pets.get('b').open, false);
+  assert.equal(t.pet.win.ignoring, false);
+});
+
 test('losing focus closes only the pet that lost it', () => {
   const t = openForBlur();
   t.pets.get('b').open = true;

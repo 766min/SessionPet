@@ -293,7 +293,10 @@ function applyWindowSettings() {
     || settings.petScale !== appliedSettings.petScale;
   const changedLayer = settings.alwaysOnTop !== appliedSettings.alwaysOnTop;
   if (settings.petScale !== appliedSettings.petScale) rescalePets(appliedSettings.petScale, settings.petScale);
+  // turned back on: bubbles opened while it was off never get a blur, so close them now to return to one at a time
+  const turnedOn = settings.closeBubbleOnOutside === true && appliedSettings.closeBubbleOnOutside === false;
   for (const pet of pets.values()) {
+    if (turnedOn && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); if (pet.ready) layout(pet); }
     if (changedLayer && pet.id !== BASKET_ID) pet.win.setAlwaysOnTop(alwaysOnTop(pet), 'floating');
     if (changedAppearance && pet.ready) sendAppearance(pet);
   }
