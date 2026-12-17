@@ -161,7 +161,7 @@
   function markCut() {
     const body = $('body');
     const now = body.querySelector('.now');
-    addExpander('now', body.querySelector('.hist'), expanded.has('now') || cut(now) || [...body.querySelectorAll('.hist li span:last-child')].some(cut));
+    addExpander('now', body.querySelector('.hist') || now, expanded.has('now') || cut(now) || [...body.querySelectorAll('.hist li span:last-child')].some(cut));
     addExpander('task', body.querySelector('.task'), cut(body.querySelector('.task')));
     addExpander('foot', body.querySelector('.foot'), [...body.querySelectorAll('.foot span')].some(cut));
   }
@@ -242,19 +242,19 @@
   // the folder shows only its own name; the full path is on hover
   const folderName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 
-  // every cell is always drawn: empty content shows a dash so the bubble keeps one size
+  // NOW and the earlier steps take only the room their text needs; an empty TODO row is not drawn at all
   const NONE = '—';
   const HIST_ROWS = 2;
   const histHTML = (items, tipFirst = false) => {
     const rows = items.slice(0, HIST_ROWS).map(([icon, text]) => `<li title="${esc(text)}"><span>${icon}</span><span>${esc(text)}</span></li>`);
-    while (rows.length < HIST_ROWS) rows.push('<li></li>') // blank padding keeps the height; a dash is only for a wholly empty cell
+    if (!rows.length) return '';
     return `<ul class="hist${openCls('now')}">${rows.join('')}</ul>`;
   };
 
   const openCls = (key) => (expanded.has(key) ? ' open' : '');
   function progressHTML(s) {
     const p = s.progress;
-    if (!p || !p.total) return `<span class="lbl">TODO</span><div class="pg none">${NONE}</div>`;
+    if (!p || !p.total) return '';
     const pct = Math.round((p.done / p.total) * 100);
     return `<span class="lbl">TODO</span><div class="pg" title="할 일 ${p.total}개 중 ${p.done}개 끝"><span class="bar"><i data-pct="${pct}"></i></span><span class="frac">${p.done}<small>/${p.total}</small></span></div>`;
   }
