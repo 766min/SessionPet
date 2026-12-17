@@ -11,11 +11,15 @@
   // ---------- settings from the main process: bubble opacity and text size ----------
   // Only two CSS variables change. Nothing is rebuilt, so dragging the slider on the home screen never makes the bubble flicker.
   const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
-  let textSize = 'normal';
+  let textSize = 'normal', bubbleA = 88; // bubbleA: opacity in percent; at 0 only the content takes clicks
   function applySettings(v) {
     if (!v) return;
     const root = document.documentElement.style;
-    if (Number.isFinite(v.bubbleOpacity)) root.setProperty('--bubble-a', String(Math.min(100, Math.max(0, v.bubbleOpacity)) / 100));
+    if (Number.isFinite(v.bubbleOpacity)) {
+      bubbleA = Math.min(100, Math.max(0, v.bubbleOpacity));
+      root.setProperty('--bubble-a', String(bubbleA / 100));
+      if (bubbleA === 0 && overBubble) { overBubble = false; syncHit(); } // the next mouse move decides again
+    }
     if (Number.isFinite(v.petScale)) root.setProperty('--ps', String(Math.min(200, Math.max(75, v.petScale)) / 100));
     if (TEXT_SCALE[v.textSize] && v.textSize !== textSize) {
       textSize = v.textSize;
@@ -54,13 +58,13 @@
   const syncHit = () => pet.hit(overCat || overBubble || down !== null);
   catEl.addEventListener('pointerenter', () => { overCat = true; syncHit(); });
   catEl.addEventListener('pointerleave', () => { overCat = false; syncHit(); });
-  bubble.addEventListener('pointerenter', () => { overBubble = true; syncHit(); });
+  bubble.addEventListener('pointerenter', (e) => { overBubble = BubbleHit.isBubbleHit(e.target, bubble, bubbleA); syncHit(); });
   bubble.addEventListener('pointerleave', () => { overBubble = false; syncHit(); });
   document.addEventListener('mousemove', (e) => {
     if (!open || down) return;
     // Electron forwards mouse moves from click-through windows.
     const target = document.elementFromPoint(e.clientX, e.clientY);
-    const onCat = catEl.contains(target), onBubble = bubble.contains(target);
+    const onCat = catEl.contains(target), onBubble = BubbleHit.isBubbleHit(target, bubble, bubbleA);
     if (onCat === overCat && onBubble === overBubble) return;
     overCat = onCat;
     overBubble = onBubble;
