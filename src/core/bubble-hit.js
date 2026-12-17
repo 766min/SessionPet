@@ -4,10 +4,16 @@
 // Loaded by the pet renderer (<script>) and by tests (require).
 (function (root) {
   const CONTENT = 'button, a, .title, .meta, .lbl, .now, .hist li, .pg, .task, .foot span, .resting-item';
-  // target: the element under the pointer, bubble: the bubble element, opacity: 0-100
-  function isBubbleHit(target, bubble, opacity) {
+  // the visible scroll bar of the text area: the point is right of the content width of an overflowing #body
+  function onScrollbar(el, x) {
+    if (!el || el.id !== 'body' || typeof x !== 'number' || !(el.scrollHeight > el.clientHeight)) return false;
+    return x >= el.getBoundingClientRect().left + el.clientWidth;
+  }
+  // target: the element under the pointer, bubble: the bubble element, opacity: 0-100, x: pointer clientX (for the scroll bar)
+  function isBubbleHit(target, bubble, opacity, x) {
     if (!target || !bubble.contains(target)) return false;
     if (opacity > 0) return true;
+    if (onScrollbar(target, x)) return true;
     const el = typeof target.closest === 'function' ? target.closest(CONTENT) : null;
     return !!el && bubble.contains(el);
   }

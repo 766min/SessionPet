@@ -58,13 +58,13 @@
   const syncHit = () => pet.hit(overCat || overBubble || down !== null);
   catEl.addEventListener('pointerenter', () => { overCat = true; syncHit(); });
   catEl.addEventListener('pointerleave', () => { overCat = false; syncHit(); });
-  bubble.addEventListener('pointerenter', (e) => { overBubble = BubbleHit.isBubbleHit(e.target, bubble, bubbleA); syncHit(); });
+  bubble.addEventListener('pointerenter', (e) => { overBubble = BubbleHit.isBubbleHit(e.target, bubble, bubbleA, e.clientX); syncHit(); });
   bubble.addEventListener('pointerleave', () => { overBubble = false; syncHit(); });
   document.addEventListener('mousemove', (e) => {
     if (!open || down) return;
     // Electron forwards mouse moves from click-through windows.
     const target = document.elementFromPoint(e.clientX, e.clientY);
-    const onCat = catEl.contains(target), onBubble = BubbleHit.isBubbleHit(target, bubble, bubbleA);
+    const onCat = catEl.contains(target), onBubble = BubbleHit.isBubbleHit(target, bubble, bubbleA, e.clientX);
     if (onCat === overCat && onBubble === overBubble) return;
     overCat = onCat;
     overBubble = onBubble;
