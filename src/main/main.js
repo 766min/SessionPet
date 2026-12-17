@@ -88,7 +88,7 @@ function save(file, data) {
     return false;
   }
 }
-// The display the pets live on: the one F8 last chose (saved in settings.json), or the primary one
+// The display new pets appear on: the one last chosen (saved in settings.json), or the primary one
 // when none was chosen or the chosen one is not connected right now.
 function referenceDisplay() {
   const primary = screen.getPrimaryDisplay();
@@ -654,7 +654,17 @@ function connectMessages() {
     },
     cursorPosition: () => screen.getCursorScreenPoint(),
     savePlacement: (pet) => {
-      if (!appliedArrangeMode && !DEMO && !SHOT) savePetPlacement(pet);
+      if (appliedArrangeMode) return;
+      if (pet.id === BASKET_ID && !settings.arrangeMode) {
+        const { width, height } = cat();
+        const displayAt = (x, y) => screen.getDisplayNearestPoint({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) });
+        const target = displayAt(pet.pos.x, pet.pos.y);
+        if (target.id !== displayAt(drag.cx, drag.cy).id) {
+          settings.referenceDisplay = referenceOf(target);
+          if (!DEMO && !SHOT) save(cfgFile(), settings);
+        }
+      }
+      if (!DEMO && !SHOT) savePetPlacement(pet);
     },
     // Shift-drag: the pets on the dragged pet's display move as one; arranged rows keep the normal drag.
     startGroup: (held) => {
