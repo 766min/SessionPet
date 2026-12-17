@@ -31,11 +31,14 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
     }),
     BrowserWindow: class {
       webContents = Object.assign(new EventEmitter(), { send() {} });
+      events = new EventEmitter();
+      on(event, handler) { this.events.on(event, handler); return this; }
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
       setBounds() {}
       setPosition() {}
-      setIgnoreMouseEvents() {}
+      ignoring = false;
+      setIgnoreMouseEvents(value) { this.ignoring = value; }
       showInactive() {}
       loadFile() {}
       isDestroyed() { return false; }
@@ -475,6 +478,7 @@ test('old settings gain missing defaults and reset only changes display settings
   const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
   assert.deepEqual({ ...homeState().settings }, {
     bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100,
+    closeBubbleOnOutside: true,
   });
   assert.equal(files.get('settings.json').homeSeen, true);
   const saved = [];
@@ -488,12 +492,15 @@ test('old settings gain missing defaults and reset only changes display settings
   assert.ok(update('textSize', 'giant'));
   assert.ok(update('arrangeMode', 1));
   assert.ok(update('alwaysOnTop', 'false'));
+  assert.ok(update('closeBubbleOnOutside', 'false'));
   update('resetSettings', false);
   assert.equal(saved.length, 0);
   update('displayHours', 1);
   update('arrangeMode', true);
+  update('closeBubbleOnOutside', false);
   update('resetSettings', true);
-  assert.equal(saved.length, 3);
+  assert.equal(saved.length, 4);
+  assert.equal(settings.closeBubbleOnOutside, true);
   assert.equal(settings.bubbleOpacity, 88);
   assert.equal(settings.displayHours, 3);
   assert.equal(settings.arrangeMode, false);
@@ -693,6 +700,84 @@ test('Shift-drag closes the bubbles of the other pets but keeps the dragged pet 
   t.pets.get('a').open = true;
   t.pets.get('b').open = true;
   t.drag('a', [{ x: 20, y: 0 }], true);
+  assert.equal(t.pets.get('a').open, true);
+  assert.equal(t.pets.get('b').open, false);
+});
+
+test('an old settings file keeps a saved choice of the close-on-outside option and defaults to on', () => {
+  assert.equal(loadPetRefresh('chick', {}, 800, { 'settings.json': { closeBubbleOnOutside: false } }).settings.closeBubbleOnOutside, false);
+  assert.equal(loadPetRefresh('chick', {}, 800, { 'settings.json': { homeSeen: true } }).settings.closeBubbleOnOutside, true);
+});
+
+function openForBlur(option) {
+  const t = loadShiftDrag(option === undefined ? {} : { 'settings.json': { closeBubbleOnOutside: option } });
+  const pet = t.pets.get('a');
+  pet.open = true;
+  const sent = [];
+  const send = pet.win.webContents.send;
+  pet.win.webContents.send = (channel, data) => { sent.push({ channel, data }); return send(channel, data); };
+  pet.win.ignoring = true;
+  return { ...t, pet, sent, blur: (id = 'a') => t.pets.get(id).win.events.emit('blur') };
+}
+
+test('losing focus closes the open bubble and sends the closed layout', () => {
+  const t = openForBlur();
+  t.blur();
+  assert.equal(t.pet.open, false);
+  assert.equal(t.pet.win.ignoring, false);
+  assert.equal(t.sent.filter((m) => m.channel === 'layout').at(-1).data.open, false);
+});
+
+test('turning the option back on closes the bubbles that were opened while it was off', () => {
+  const t = openForBlur(false);
+  t.pets.get('b').open = true;
+  const sessions = [...t.pets.values()].map((pet) => pet.session).filter(Boolean);
+  t.settings.closeBubbleOnOutside = true;
+  t.refreshPets(() => sessions);
+  t.flush();
+  assert.equal(t.pet.open, false);
+  assert.equal(t.pets.get('b').open, false);
+  assert.equal(t.pet.win.ignoring, false);
+});
+
+test('losing focus closes only the pet that lost it', () => {
+  const t = openForBlur();
+  t.pets.get('b').open = true;
+  t.blur();
+  assert.equal(t.pets.get('b').open, true);
+});
+
+test('with the option off, losing focus leaves bubbles open so several can stay', () => {
+  const t = openForBlur(false);
+  t.pets.get('b').open = true;
+  t.blur();
+  t.blur('b');
+  assert.equal(t.pet.open, true);
+  assert.equal(t.pets.get('b').open, true);
+});
+
+test('losing focus does nothing for a closed bubble', () => {
+  const t = openForBlur();
+  t.pet.open = false;
+  t.blur();
+  assert.equal(t.sent.filter((m) => m.channel === 'layout').length, 0);
+});
+
+test('losing focus does not close the bubble of the pet being dragged', () => {
+  const t = openForBlur();
+  t.drag('a', [{ x: 10, y: 0 }], false, false);
+  t.blur();
+  assert.equal(t.pet.open, true);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  t.blur();
+  assert.equal(t.pet.open, false);
+});
+
+test('dragging with Shift closes the other bubbles once and leaves the held pet open when it loses focus', () => {
+  const t = openForBlur();
+  t.pets.get('b').open = true;
+  t.drag('a', [{ x: 20, y: 0 }], true, false);
+  t.blur();
   assert.equal(t.pets.get('a').open, true);
   assert.equal(t.pets.get('b').open, false);
 });

@@ -5,6 +5,7 @@ const DISPLAY_DEFAULTS = Object.freeze({
   displayHours: 3,
   arrangeMode: false,
   petScale: 100,
+  closeBubbleOnOutside: true,
 });
 
 const validators = {
@@ -15,6 +16,8 @@ const validators = {
   arrangeMode: (value) => typeof value === 'boolean',
   // pet and emoji size in percent: 75 to 200 in steps of 25
   petScale: (value) => Number.isInteger(value) && value >= 75 && value <= 200 && value % 25 === 0,
+  // an open bubble closes when the user clicks anywhere else (another app, the desktop, another pet)
+  closeBubbleOnOutside: (value) => typeof value === 'boolean',
 };
 
 function validDisplaySetting(key, value) {

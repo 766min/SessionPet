@@ -116,6 +116,8 @@ function loadMain({ displays = [main, right], positions = {}, settings = {} } = 
       bounds = null;
       sent = [];
       ignoring = false;
+      events = new EventEmitter();
+      on(event, handler) { this.events.on(event, handler); return this; }
       webContents = Object.assign(new EventEmitter(), { id: nextId++, send: (channel, data) => this.sent.push({ channel, data }) });
       constructor(options) { this.bounds = { x: 0, y: 0, width: options.width, height: options.height }; }
       setBounds(b) { this.bounds = { ...b }; }
