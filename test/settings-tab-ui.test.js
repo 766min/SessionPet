@@ -15,7 +15,7 @@ test('settings tab has the four groups in order', () => {
 });
 
 test('settings tab has the five controls with the agreed ranges', () => {
-  assert.match(html, /id="opt-bubbleOpacity"[^>]*min="40"[^>]*max="100"|id="opt-bubbleOpacity"[^>]*max="100"[^>]*min="40"/);
+  assert.match(html, /id="opt-bubbleOpacity"[^>]*min="0"[^>]*max="100"|id="opt-bubbleOpacity"[^>]*max="100"[^>]*min="0"/);
   for (const id of ['opt-alwaysOnTop', 'opt-arrangeMode', 'btn-reset-settings', 'rd-cancel', 'rd-ok']) {
     assert.ok(html.includes(`id="${id}"`), `${id} exists`);
   }
@@ -53,7 +53,7 @@ test('pet size slider: 75-200 in steps of 25, shows its value, sits in the displ
 test('reset confirm lists pet size among the things that go back', () => {
   assert.match(html, /<b>되돌려요<\/b>[^<]*동물 크기/);
   assert.ok(!/<b>그대로 둬요<\/b>[^<]*동물 크기/.test(html));
-  assert.match(read('src/renderer/home/home.js'), /petScale: 100, closeBubbleOnOutside: true \}/);
+  assert.match(read('src/renderer/home/home.js'), /petScale: 100, closeBubbleOnOutside: true, bubbleTextColor: 'auto' \}/);
 });
 
 test('home sends petScale through the same slider path as opacity and paints its value', () => {
@@ -85,10 +85,16 @@ test('home has the close-on-outside switch and a usage guide that matches the re
   assert.match(read('src/renderer/home/home.js'), /change\('closeBubbleOnOutside'/);
 });
 
-test('bubble text keeps a thin edge only: the preview and the real bubble use the same rule', () => {
-  const shadow = /text-shadow: 0 0 1px rgba\(255, 249, 240, calc\(1 - var\(--(bubble-a|pv-a, \.88)\)\)\)/;
-  assert.match(read('src/renderer/pet/style.css'), shadow);
-  assert.match(read('src/renderer/home/home.css'), shadow);
-  assert.ok(!/text-shadow:[^;]*3px/.test(read('src/renderer/pet/style.css') + read('src/renderer/home/home.css')));
+test('bubble opacity goes down to 0%: shadow and tail fade with the background, text has no halo', () => {
+  const petStyle = read('src/renderer/pet/style.css');
+  const homeStyle = read('src/renderer/home/home.css');
+  assert.match(petStyle, /box-shadow: 0 6px 20px rgba\(74, 48, 48, calc\(0\.18 \* var\(--bubble-a\)\)\)/);
+  assert.match(petStyle, /\.tail[^}]*var\(--bg\)|border-top: 9px solid var\(--bg\)/);
+  assert.ok(!/text-shadow/.test(petStyle + homeStyle), 'no text halo that grows when the background is pale');
+  assert.match(homeStyle, /\.preview \{[^}]*rgba\(255, 249, 240, var\(--pv-a, \.88\)\)/);
+  assert.match(petJs, /Math\.max\(0, v\.bubbleOpacity\)/);
+  assert.ok(!/Math\.max\(40,/.test(petJs));
+  assert.match(html, /0%면 말풍선 배경·그림자·꼬리가 사라져요/);
 });
+
 

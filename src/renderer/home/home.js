@@ -94,7 +94,7 @@
   }
 
   // ---------- 설정 탭: every change applies at once, there is no save button ----------
-  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100, closeBubbleOnOutside: true };
+  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100, closeBubbleOnOutside: true, bubbleTextColor: 'auto' };
   const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
   let cur = { ...DEFAULTS };     // the values the app has really saved
   const seq = {};                // newest request per key: an older answer never overwrites a newer choice
@@ -108,7 +108,15 @@
     $('v-bubbleOpacity').textContent = `${v}%`;
     $('opt-bubbleOpacity').setAttribute('aria-valuetext', `${v}%`);
     document.documentElement.style.setProperty('--pv-a', String(v / 100));
+    previewOpacity = v;
+    paintPreviewText();
   }
+
+  // the preview bubble shows the light text when the pets would (same rule as the real bubble)
+  const darkTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  let previewOpacity = 88, previewMode = 'auto';
+  function paintPreviewText() { $('preview').classList.toggle('lt', BubbleText.useLightText(previewMode, previewOpacity, darkTheme.matches)); }
+  darkTheme.addEventListener('change', paintPreviewText);
 
   function paintSize(v) {
     $('v-petScale').textContent = `${v}%`;
@@ -121,6 +129,10 @@
     if (!pending.has('textSize')) {
       for (const r of document.querySelectorAll('input[name="textSize"]')) r.checked = r.value === v.textSize;
       document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[v.textSize] || 1));
+    }
+    if (!pending.has('bubbleTextColor')) {
+      for (const r of document.querySelectorAll('input[name="bubbleTextColor"]')) r.checked = r.value === v.bubbleTextColor;
+      previewMode = v.bubbleTextColor; paintPreviewText();
     }
     if (!pending.has('displayHours')) for (const r of document.querySelectorAll('input[name="displayHours"]')) r.checked = Number(r.value) === v.displayHours;
     if (!pending.has('alwaysOnTop')) $('opt-alwaysOnTop').checked = !!v.alwaysOnTop;
@@ -177,6 +189,9 @@
   bindSlider('petScale', $('opt-petScale'), paintSize, (on) => { draggingScale = on; });
   for (const r of document.querySelectorAll('input[name="textSize"]')) {
     r.addEventListener('change', () => { document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[r.value] || 1)); change('textSize', r.value); });
+  }
+  for (const r of document.querySelectorAll('input[name="bubbleTextColor"]')) {
+    r.addEventListener('change', () => { previewMode = r.value; paintPreviewText(); change('bubbleTextColor', r.value); });
   }
   for (const r of document.querySelectorAll('input[name="displayHours"]')) r.addEventListener('change', () => change('displayHours', Number(r.value)));
   $('opt-alwaysOnTop').addEventListener('change', (e) => change('alwaysOnTop', e.target.checked));

@@ -101,9 +101,11 @@ ul { list-style: none; margin: 0; padding: 0; }
 /* preview of the bubble: same background colour, current opacity and text size */
 .opts li.preview-row { padding: 0; background: none; }
 .preview-bg { flex: 1 1 100%; padding: 14px; border-radius: 12px; background: linear-gradient(135deg, #5a6f8a 0 50%, #f4d9a8 50% 100%); }
-.preview { padding: 9px 12px; border-radius: 12px; background: rgba(255, 249, 240, var(--pv-a, .88)); color: #2f2020; display: grid; gap: 1px; text-shadow: 0 0 1px rgba(255, 249, 240, calc(1 - var(--pv-a, .88))); }
+.preview { padding: 9px 12px; border-radius: 12px; background: rgba(255, 249, 240, var(--pv-a, .88)); color: #2f2020; display: grid; gap: 1px; }
 .preview b { font-size: calc(13px * var(--pv-s, 1)); color: #56443e; }
 .preview span { font-size: calc(12px * var(--pv-s, 1)); color: #5e4a44; }
+.preview.lt b { color: #fff; }
+.preview.lt span { color: #f0e2d9; }
 
 /* confirm screen for resetting settings */
 .overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: rgba(74, 48, 48, .35); }

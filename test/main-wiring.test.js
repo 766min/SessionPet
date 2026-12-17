@@ -520,7 +520,7 @@ test('old settings gain missing defaults and reset only changes display settings
   const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
   assert.deepEqual({ ...homeState().settings }, {
     bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100,
-    closeBubbleOnOutside: true,
+    closeBubbleOnOutside: true, bubbleTextColor: 'auto',
   });
   assert.equal(files.get('settings.json').homeSeen, true);
   const saved = [];
@@ -529,7 +529,7 @@ test('old settings gain missing defaults and reset only changes display settings
     setOpenAtLogin: () => assert.fail('reset cannot write the startup registration'),
     refresh() {},
   });
-  assert.ok(update('bubbleOpacity', 39));
+  assert.ok(update('bubbleOpacity', -1));
   assert.ok(update('displayHours', '1'));
   assert.ok(update('textSize', 'giant'));
   assert.ok(update('arrangeMode', 1));
