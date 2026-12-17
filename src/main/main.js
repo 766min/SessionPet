@@ -613,7 +613,7 @@ function restoreSettings() {
   arrangedPositions = load(rowFile(), {});
   if (!DEMO && !SHOT && Object.keys(DISPLAY_DEFAULTS).some((key) => saved[key] !== settings[key])) save(cfgFile(), settings);
   const homeRequested = process.argv.includes('--home');
-  return DEMO ? homeRequested : !SHOT && (!saved.homeSeen || homeRequested);
+  return DEMO ? homeRequested : !SHOT && (!saved.homeSeen || homeRequested || Boolean(hookSetupError));
 }
 
 function prepareTray() {

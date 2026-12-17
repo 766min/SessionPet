@@ -9,9 +9,10 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}, startupHookUpdate) {
   const files = new Map(Object.entries({ 'positions.json': savedPositions, ...initialFiles }));
   const ipc = new EventEmitter();
+  const homeHandlers = new Map();
   const clock = { now: Date.now() };
   const timers = [];
   const flush = () => {
@@ -23,9 +24,17 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
   const filename = require.resolve('../src/main/main.js');
   const requireMain = createRequire(filename);
   const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
+  let started;
   const electron = {
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test' },
-    ipcMain: Object.assign(ipc, { handle() {} }),
+    app: {
+      requestSingleInstanceLock: () => Boolean(startupHookUpdate), whenReady: () => Promise.resolve(),
+      quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test',
+    },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+    Tray: class extends EventEmitter {
+      setToolTip() {}
+    },
+    ipcMain: Object.assign(ipc, { handle: (channel, callback) => homeHandlers.set(channel, callback) }),
     screen: Object.assign(new EventEmitter(), {
       getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display,
     }),
@@ -33,6 +42,9 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       webContents = Object.assign(new EventEmitter(), { send() {} });
       events = new EventEmitter();
       on(event, handler) { this.events.on(event, handler); return this; }
+      once(event, handler) { this.events.once(event, handler); return this; }
+      setMenu() {}
+      show() {}
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
       setBounds() {}
@@ -46,13 +58,17 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
     },
   };
   const main = runInNewContext(readFileSync(filename, 'utf8') + `
-    restoreSettings();
-    settings.animals.openbot = animal;
-    connectMessages();
-    ({ refreshPets, resetPositions, pets, settings, homeState });
+    if (!startupHookUpdate) {
+      restoreSettings();
+      settings.animals.openbot = animal;
+      connectMessages();
+    }
+    ({ refreshPets, resetPositions, pets, settings, homeState, isHomeOpen: () => Boolean(homeWin) });
   `, {
     animal, Date: class extends Date { static now() { return clock.now; } },
-    setTimeout: (fn) => timers.push(fn), __dirname: dirname(filename), process: { argv: [], env: {} },
+    startupHookUpdate,
+    setTimeout: (fn) => timers.push(fn), setInterval() {}, __dirname: dirname(filename),
+    process: { argv: [], env: {}, platform: 'win32' },
     require: (id) => {
       if (id === 'node:perf_hooks') return { performance: { now: () => clock.now } };
       if (id === 'electron') return electron;
@@ -68,13 +84,39 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       };
       if (id === '../providers/hooks/reader') return { cleanHookLogs() {} };
       if (id === '../providers/hooks/setup') return {
-        ...requireMain(id), hookEnabled: () => false, hookPromptsEnabled: () => false,
+        ...requireMain(id), configPath: () => 'mock-hook.json',
+        hookEnabled: (id) => Boolean(startupHookUpdate) && id === 'cursor', hookPromptsEnabled: () => false,
+        updateHookScript: startupHookUpdate,
       };
+      if (id === './startup') return { startApp: (options) => { started = startApp(options); return started; } };
       return requireMain(id);
     },
   }, { filename });
-  return { ...main, ipc, files, display, screen: electron.screen, flush, clock, setSessions: (list) => { main.sessions = list; } };
+  return { ...main, ipc, homeHandlers, files, display, screen: electron.screen, flush, clock, started,
+    setSessions: (list) => { main.sessions = list; } };
 }
+
+test('startup opens Home with the hook update warning even after Home has been seen', async () => {
+  const { started, homeHandlers, isHomeOpen } = loadPetRefresh('cat', {}, 800, {
+    'settings.json': { homeSeen: true },
+  }, () => { throw new Error('simulated hook write failure'); });
+  await started;
+
+  assert.equal(isHomeOpen(), true, 'startup opens Home for the warning');
+  assert.match(homeHandlers.get('home:get')().hookSetupError, /기존 훅을 업데이트하지 못했어요/);
+});
+
+test('startup leaves previously seen Home closed when the hook update succeeds', async () => {
+  let updates = 0;
+  const { started, homeState, isHomeOpen } = loadPetRefresh('cat', {}, 800, {
+    'settings.json': { homeSeen: true },
+  }, () => { updates += 1; });
+  await started;
+
+  assert.equal(updates, 1);
+  assert.equal(homeState().hookSetupError, null);
+  assert.equal(isHomeOpen(), false);
+});
 
 test('refresh removes disabled pets and Home drops cached session counts and usage', () => {
   const { refreshPets, pets, settings, homeState } = loadPetRefresh('cat', {});

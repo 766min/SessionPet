@@ -265,5 +265,11 @@
   $('btn-close').addEventListener('click', () => window.close());
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dialog.hidden) window.close(); });
   window.home.onUpdate((d) => { if (!dragging) render(d); });
-  window.home.get().then(render);
+  window.home.get().then((data) => {
+    render(data);
+    if (data.hookSetupError) {
+      selectTab($('tab-settings'));
+      $('hook-error').scrollIntoView({ block: 'center' });
+    }
+  });
 })();
