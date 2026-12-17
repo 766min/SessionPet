@@ -143,3 +143,44 @@ test('Codex scans and returns only rollouts in the selected display window', (t)
   assert.deepEqual(read(1), ['codex:59']);
   assert.deepEqual(read(3), ['codex:59', 'codex:61']);
 });
+
+for (const scenario of ['resumed', 'outside', 'archived', 'duplicate']) {
+  test('Codex handles an extended Windows rollout path: ' + scenario, { skip: process.platform !== 'win32' }, (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-path-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    t.mock.method(os, 'homedir', () => home);
+    delete require.cache[require.resolve('../src/providers/codex')];
+    const { readCodexSessions } = require('../src/providers/codex');
+    const now = new Date(2026, 0, 15, 12).getTime();
+    const recent = scenario === 'archived' || scenario === 'duplicate';
+    const root = path.join(home, '.codex', scenario === 'outside' ? 'outside' : 'sessions');
+    const dir = path.join(root, '2026', '01', recent ? '15' : '10');
+    const file = path.join(dir, 'rollout-fixture.jsonl');
+    const activity = new Date(now - 60_000);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, [
+      { type: 'session_meta', payload: { id: 'fixture', originator: 'Codex Desktop', cwd: home } },
+      { type: 'event_msg', payload: { type: 'task_started' } },
+    ].map((row) => JSON.stringify({ ...row, timestamp: activity.toISOString() })).join('\n') + '\n');
+    const mtime = recent ? activity : new Date(2026, 0, 10, 12);
+    fs.utimesSync(file, mtime, mtime);
+    const db = new DatabaseSync(path.join(home, '.codex', 'state_5.sqlite'));
+    try {
+      db.exec('CREATE TABLE threads (rollout_path TEXT, updated_at INTEGER, archived INTEGER)');
+      const dbPath = recent ? path.join(dir.toUpperCase(), path.basename(file)) : file;
+      db.prepare('INSERT INTO threads VALUES (?, ?, ?)').run(
+        path.toNamespacedPath(dbPath), now / 1000, Number(scenario === 'archived'),
+      );
+    } finally {
+      db.close();
+    }
+    const sessions = readCodexSessions({ now }).map(({ id, state, lastActivity }) => ({ id, state, lastActivity }));
+    if (scenario === 'outside' || scenario === 'archived') {
+      assert.deepEqual(sessions, []);
+    } else {
+      assert.deepEqual(sessions, [
+        { id: 'codex:fixture', state: 'working', lastActivity: now },
+      ]);
+    }
+  });
+}
