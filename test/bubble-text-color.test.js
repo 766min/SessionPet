@@ -169,3 +169,8 @@ test('wiring: pet renderer, home page and style use the light text without outli
   assert.match(homeJs, /change\('bubbleTextColor'/);
   assert.match(homeJs, /BubbleText\.useLightText\(previewMode, previewOpacity, darkTheme\.matches\)/);
 });
+
+test('초기화 확인창의 되돌리는 항목에 말풍선 글자색이 들어 있다', () => {
+  const html = read('src/renderer/home/home.html');
+  assert.match(html, /<p><b>되돌려요<\/b>[^<]*말풍선 글자색/);
+});
