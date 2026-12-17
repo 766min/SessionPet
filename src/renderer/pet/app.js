@@ -11,7 +11,7 @@
   // ---------- settings from the main process: bubble opacity and text size ----------
   // Only two CSS variables change. Nothing is rebuilt, so dragging the slider on the home screen never makes the bubble flicker.
   const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
-  let textSize = 'normal', bubbleA = 88; // bubbleA: opacity in percent; at 0 only the content takes clicks
+  let textSize = 'normal', bubbleA = 88, textMode = 'auto', systemDark = false; // bubbleA: opacity in percent; at 0 only the content takes clicks
   function applySettings(v) {
     if (!v) return;
     const root = document.documentElement.style;
@@ -20,6 +20,10 @@
       root.setProperty('--bubble-a', String(bubbleA / 100));
       if (bubbleA === 0 && overBubble) { overBubble = false; syncHit(); } // the next mouse move decides again
     }
+    if (BubbleText.MODES.includes(v.bubbleTextColor)) textMode = v.bubbleTextColor;
+    if (typeof v.systemDark === 'boolean') systemDark = v.systemDark;
+    // light text only at low opacity (and on auto only in Windows dark mode): the class swaps the text colour variables in style.css
+    document.documentElement.classList.toggle('lt', BubbleText.useLightText(textMode, bubbleA, systemDark));
     if (Number.isFinite(v.petScale)) root.setProperty('--ps', String(Math.min(200, Math.max(75, v.petScale)) / 100));
     if (TEXT_SCALE[v.textSize] && v.textSize !== textSize) {
       textSize = v.textSize;

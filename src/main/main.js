@@ -3,7 +3,7 @@
 // the table lives in src/core/skins.js), each in its own
 // transparent, always-on-top window. A cat appears when a session opens and leaves
 // when it closes. Each cat gets its own color and its own speech bubble.
-const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray, nativeImage, shell, nativeTheme } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -218,6 +218,8 @@ function sendAppearance(pet) {
     bubbleOpacity: settings.bubbleOpacity,
     textSize: settings.textSize,
     petScale: settings.petScale,
+    bubbleTextColor: settings.bubbleTextColor,
+    systemDark: Boolean(nativeTheme && nativeTheme.shouldUseDarkColors),
   });
 }
 
@@ -290,7 +292,7 @@ function moveToNextDisplay(source) {
 
 function applyWindowSettings() {
   const changedAppearance = settings.bubbleOpacity !== appliedSettings.bubbleOpacity || settings.textSize !== appliedSettings.textSize
-    || settings.petScale !== appliedSettings.petScale;
+    || settings.bubbleTextColor !== appliedSettings.bubbleTextColor || settings.petScale !== appliedSettings.petScale;
   const changedLayer = settings.alwaysOnTop !== appliedSettings.alwaysOnTop;
   if (settings.petScale !== appliedSettings.petScale) rescalePets(appliedSettings.petScale, settings.petScale);
   // turned back on: bubbles opened while it was off never get a blur, so close them now to return to one at a time
@@ -800,5 +802,8 @@ async function shotMode() {
   fs.writeFileSync(SHOT + '-manifest.json', JSON.stringify({ scale: screen.getPrimaryDisplay().scaleFactor, windows: out }, null, 1));
   app.quit();
 }
+
+// the Windows light/dark theme changed: pets on auto text colour follow it at once
+if (nativeTheme && nativeTheme.on) nativeTheme.on('updated', () => { for (const pet of pets.values()) if (pet.ready) sendAppearance(pet); });
 
 app.on('window-all-closed', (e) => e.preventDefault()); // stay running with no sessions (tray icon remains)

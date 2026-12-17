@@ -53,7 +53,7 @@ test('pet size slider: 75-200 in steps of 25, shows its value, sits in the displ
 test('reset confirm lists pet size among the things that go back', () => {
   assert.match(html, /<b>되돌려요<\/b>[^<]*동물 크기/);
   assert.ok(!/<b>그대로 둬요<\/b>[^<]*동물 크기/.test(html));
-  assert.match(read('src/renderer/home/home.js'), /petScale: 100, closeBubbleOnOutside: true \}/);
+  assert.match(read('src/renderer/home/home.js'), /petScale: 100, closeBubbleOnOutside: true, bubbleTextColor: 'auto' \}/);
 });
 
 test('home sends petScale through the same slider path as opacity and paints its value', () => {

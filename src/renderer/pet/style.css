@@ -152,3 +152,18 @@ body {
 .foot.open span { white-space: normal; overflow-wrap: anywhere; }
 .xbtn[hidden] { display: none; }
 .foot + .xbtn { margin: -4px 15px 8px; }
+
+/* light text for a see-through bubble over a dark background (class set by app.js, see core/bubble-text.js): only colours change, no outline or shadow */
+html.lt {
+  --text: #fff4ea; --text-2: #f0e2d9; --text-3: #d6c4ba; --text-head: #ffffff;
+  --sep: rgba(255, 255, 255, .22); --run: #ff9a6a;
+}
+.lt .chip { background: rgba(255, 255, 255, .18); }
+.lt .chip.run { color: #ffc3a0; background: rgba(217, 105, 58, .42); }
+.lt .chip.wait { color: #ffb3c6; background: rgba(194, 58, 92, .45); }
+.lt .lbl.wait, .lt .now.wait { color: #ffb3c6; }
+.lt .dot:not(.on):not(.wait) { background: rgba(255, 255, 255, .45); }
+.lt .close:hover, .lt .xbtn.head:hover { background: rgba(255, 255, 255, .15); }
+.lt .resting-item { background: rgba(255, 255, 255, .12); }
+.lt .bar { background: rgba(255, 255, 255, .2); }
+.lt .body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .35); }

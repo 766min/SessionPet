@@ -6,6 +6,7 @@ const DISPLAY_DEFAULTS = Object.freeze({
   arrangeMode: false,
   petScale: 100,
   closeBubbleOnOutside: true,
+  bubbleTextColor: 'auto',
 });
 
 const validators = {
@@ -18,6 +19,8 @@ const validators = {
   petScale: (value) => Number.isInteger(value) && value >= 75 && value <= 200 && value % 25 === 0,
   // an open bubble closes when the user clicks anywhere else (another app, the desktop, another pet)
   closeBubbleOnOutside: (value) => typeof value === 'boolean',
+  // bubble text colour at low opacity: auto follows the Windows theme, dark / light force one
+  bubbleTextColor: (value) => ['auto', 'dark', 'light'].includes(value),
 };
 
 function validDisplaySetting(key, value) {

@@ -71,6 +71,15 @@
             <p class="item-err" id="e-textSize" role="alert"></p>
           </li>
           <li>
+            <div class="txt"><b id="l-bubbleTextColor">말풍선 글자색</b><span id="d-bubbleTextColor" class="muted">배경 불투명도 40% 이하에서만 적용돼요. 자동은 Windows 다크 모드면 밝은 글자예요. 밝은 배경에서 '밝게'를 고르면 글자가 안 읽혀요.</span></div>
+            <div class="seg" role="radiogroup" aria-labelledby="l-bubbleTextColor" aria-describedby="d-bubbleTextColor" id="seg-bubbleTextColor">
+              <label><input type="radio" name="bubbleTextColor" value="auto"><span>자동</span></label>
+              <label><input type="radio" name="bubbleTextColor" value="dark"><span>어둡게</span></label>
+              <label><input type="radio" name="bubbleTextColor" value="light"><span>밝게</span></label>
+            </div>
+            <p class="item-err" id="e-bubbleTextColor" role="alert"></p>
+          </li>
+          <li>
             <div class="txt"><b id="l-displayHours">화면에 표시하는 시간</b><span id="d-displayHours" class="muted">마지막 활동 뒤 이 시간이 지나면 화면에서 빠져요.</span></div>
             <div class="seg" role="radiogroup" aria-labelledby="l-displayHours" aria-describedby="d-displayHours" id="seg-displayHours">
               <label><input type="radio" name="displayHours" value="1"><span>1시간</span></label>
@@ -79,7 +88,7 @@
             <p class="item-err" id="e-displayHours" role="alert"></p>
           </li>
           <li class="preview-row" aria-hidden="true">
-            <div class="preview-bg"><div class="preview"><b>미리보기</b><span>이렇게 보여요. 글자는 늘 선명해요.</span></div></div>
+            <div class="preview-bg"><div class="preview" id="preview"><b>미리보기</b><span>이렇게 보여요. 글자는 늘 선명해요.</span></div></div>
           </li>
         </ul>
       </section>
@@ -166,6 +175,7 @@
   </footer>
 
   <script src="../../core/skins.js"></script>
+  <script src="../../core/bubble-text.js"></script>
   <script src="home.js"></script>
 </body>
 </html>
