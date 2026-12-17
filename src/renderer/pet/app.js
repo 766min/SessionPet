@@ -15,7 +15,7 @@
   function applySettings(v) {
     if (!v) return;
     const root = document.documentElement.style;
-    if (Number.isFinite(v.bubbleOpacity)) root.setProperty('--bubble-a', String(Math.min(100, Math.max(40, v.bubbleOpacity)) / 100));
+    if (Number.isFinite(v.bubbleOpacity)) root.setProperty('--bubble-a', String(Math.min(100, Math.max(0, v.bubbleOpacity)) / 100));
     if (Number.isFinite(v.petScale)) root.setProperty('--ps', String(Math.min(200, Math.max(75, v.petScale)) / 100));
     if (TEXT_SCALE[v.textSize] && v.textSize !== textSize) {
       textSize = v.textSize;

@@ -9,7 +9,7 @@ const DISPLAY_DEFAULTS = Object.freeze({
 });
 
 const validators = {
-  bubbleOpacity: (value) => Number.isInteger(value) && value >= 40 && value <= 100,
+  bubbleOpacity: (value) => Number.isInteger(value) && value >= 0 && value <= 100,
   textSize: (value) => ['small', 'normal', 'large'].includes(value),
   alwaysOnTop: (value) => typeof value === 'boolean',
   displayHours: (value) => value === 1 || value === 3,

@@ -2,7 +2,7 @@
   --ink: #4a3030;
   --apricot: #f4a27c;
   --apricot-d: #d9805c;
-  --bubble-a: .88;                   /* settings: background opacity (0.40 - 1). Only the background uses it; text stays solid. */
+  --bubble-a: .88;                   /* settings: background opacity (0 - 1). The background, its shadow and the tail use it; text, icons and the status dot stay solid. */
   --ps: 1;                           /* settings: pet size (.75 - 2). Pet drawing, status emoji and basket badge only; the bubble ignores it. */
   --ts: 1;                           /* settings: text size (small .9, normal 1, large 1.25) */
   --bg: rgba(255, 249, 240, var(--bubble-a));   /* beige bubble, no border */
@@ -49,10 +49,8 @@ body {
 .bubble {
   position: absolute; width: 310px; display: flex; flex-direction: column;
   background: var(--bg); border-radius: 14px;
-  box-shadow: 0 6px 20px rgba(74, 48, 48, 0.18);
+  box-shadow: 0 6px 20px rgba(74, 48, 48, calc(0.18 * var(--bubble-a)));   /* fades with the background: at 0% nothing is left to blur */
   animation: pop .14s ease-out both;
-  /* a tight 1px light edge that only shows when the background is pale: it keeps small letters sharp without blurring them */
-  text-shadow: 0 0 1px rgba(255, 249, 240, calc(1 - var(--bubble-a)));
 }
 
 .bubble[hidden] { display: none; }

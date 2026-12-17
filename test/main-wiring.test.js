@@ -529,7 +529,7 @@ test('old settings gain missing defaults and reset only changes display settings
     setOpenAtLogin: () => assert.fail('reset cannot write the startup registration'),
     refresh() {},
   });
-  assert.ok(update('bubbleOpacity', 39));
+  assert.ok(update('bubbleOpacity', -1));
   assert.ok(update('displayHours', '1'));
   assert.ok(update('textSize', 'giant'));
   assert.ok(update('arrangeMode', 1));

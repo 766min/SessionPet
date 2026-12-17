@@ -89,7 +89,7 @@ Close it with ×, Esc, or by clicking the pet again. Clicking anywhere else (ano
 
 ## Settings tab
 
-Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), whether a click elsewhere closes the open bubble (on by default), and pet size (75-200% in 25% steps, default 100%; it scales pets, status emoji and the basket, not the bubble), and an arrange mode that lines pets up along the bottom of the home monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
+Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (0-100%, default 88%; at 0% only the text stays, with no background or shadow), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), whether a click elsewhere closes the open bubble (on by default), and pet size (75-200% in 25% steps, default 100%; it scales pets, status emoji and the basket, not the bubble), and an arrange mode that lines pets up along the bottom of the home monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
 
 ## Privacy
 
