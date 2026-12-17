@@ -621,6 +621,9 @@ function prepareTray() {
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(menuTemplate())));
   tray.on('click', openHome);
+  if (process.platform === 'win32' && hookSetupError) {
+    tray.displayBalloon({ title: 'Session Pet', content: hookSetupError, iconType: 'warning' });
+  }
 }
 
 function connectMessages() {

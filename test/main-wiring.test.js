@@ -9,7 +9,7 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}, startupHookUpdate) {
   const files = new Map(Object.entries({ 'positions.json': savedPositions, ...initialFiles }));
   const ipc = new EventEmitter();
   const clock = { now: Date.now() };
@@ -23,8 +23,18 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
   const filename = require.resolve('../src/main/main.js');
   const requireMain = createRequire(filename);
   const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
+  const balloons = [];
+  let started;
   const electron = {
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test' },
+    app: {
+      requestSingleInstanceLock: () => Boolean(startupHookUpdate), whenReady: () => Promise.resolve(),
+      quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test',
+    },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+    Tray: class extends EventEmitter {
+      setToolTip() {}
+      displayBalloon(options) { balloons.push(options); }
+    },
     ipcMain: Object.assign(ipc, { handle() {} }),
     screen: Object.assign(new EventEmitter(), {
       getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display,
@@ -46,13 +56,17 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
     },
   };
   const main = runInNewContext(readFileSync(filename, 'utf8') + `
-    restoreSettings();
-    settings.animals.openbot = animal;
-    connectMessages();
-    ({ refreshPets, resetPositions, pets, settings, homeState });
+    if (!startupHookUpdate) {
+      restoreSettings();
+      settings.animals.openbot = animal;
+      connectMessages();
+    }
+    ({ refreshPets, resetPositions, pets, settings, homeState, isHomeOpen: () => Boolean(homeWin) });
   `, {
     animal, Date: class extends Date { static now() { return clock.now; } },
-    setTimeout: (fn) => timers.push(fn), __dirname: dirname(filename), process: { argv: [], env: {} },
+    startupHookUpdate,
+    setTimeout: (fn) => timers.push(fn), setInterval() {}, __dirname: dirname(filename),
+    process: { argv: [], env: {}, platform: 'win32' },
     require: (id) => {
       if (id === 'node:perf_hooks') return { performance: { now: () => clock.now } };
       if (id === 'electron') return electron;
@@ -68,13 +82,43 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       };
       if (id === '../providers/hooks/reader') return { cleanHookLogs() {} };
       if (id === '../providers/hooks/setup') return {
-        ...requireMain(id), hookEnabled: () => false, hookPromptsEnabled: () => false,
+        ...requireMain(id), configPath: () => 'mock-hook.json',
+        hookEnabled: (id) => Boolean(startupHookUpdate) && id === 'cursor', hookPromptsEnabled: () => false,
+        updateHookScript: startupHookUpdate,
       };
+      if (id === './startup') return { startApp: (options) => { started = startApp(options); return started; } };
       return requireMain(id);
     },
   }, { filename });
-  return { ...main, ipc, files, display, screen: electron.screen, flush, clock, setSessions: (list) => { main.sessions = list; } };
+  return { ...main, ipc, files, display, screen: electron.screen, flush, clock, started, balloons,
+    setSessions: (list) => { main.sessions = list; } };
 }
+
+test('startup warns in the tray about failed hook updates even after Home has been seen', async () => {
+  const { started, balloons, homeState, isHomeOpen } = loadPetRefresh('cat', {}, 800, {
+    'settings.json': { homeSeen: true },
+  }, () => { throw new Error('simulated hook write failure'); });
+  await started;
+
+  const warning = homeState().hookSetupError;
+  assert.match(warning, /기존 훅을 업데이트하지 못했어요/);
+  assert.equal(balloons.length, 1, 'startup sends the warning to the tray');
+  assert.equal(balloons[0].content, warning);
+  assert.equal(isHomeOpen(), false);
+});
+
+test('startup stays quiet and leaves previously seen Home closed when the hook update succeeds', async () => {
+  let updates = 0;
+  const { started, balloons, homeState, isHomeOpen } = loadPetRefresh('cat', {}, 800, {
+    'settings.json': { homeSeen: true },
+  }, () => { updates += 1; });
+  await started;
+
+  assert.equal(updates, 1);
+  assert.equal(homeState().hookSetupError, null);
+  assert.equal(balloons.length, 0);
+  assert.equal(isHomeOpen(), false);
+});
 
 test('refresh removes disabled pets and Home drops cached session counts and usage', () => {
   const { refreshPets, pets, settings, homeState } = loadPetRefresh('cat', {});
