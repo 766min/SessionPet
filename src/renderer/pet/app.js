@@ -34,7 +34,7 @@
     catEl.style.left = l.catLeft + 'px';
     catEl.style.top = l.catTop + 'px';
     bubble.hidden = !l.open;
-    if (!l.open) return;
+    if (!l.open) { expanded.clear(); return; } // closed from the main process (click elsewhere): start folded next time
     syncHit();
     const bw = 310, gap = 14;
     const catMid = l.catLeft + l.CAT_W / 2;
@@ -104,7 +104,8 @@
     const from = { x: window.screenX + (L ? L.catLeft : 0), y: window.screenY + (L ? L.catTop : 0) };
     pet.dragStart(from); pet.dragMove({ x: from.x + d[0], y: from.y + d[1] }); pet.dragEnd(true);
   });
-  // closes only with the X button, the cat itself or Esc; clicking elsewhere keeps it open
+  // closes with the X button, the cat itself or Esc. Clicking elsewhere closes it too: the main process sees this window lose focus
+  // (see the blur handler in main.js; the home screen has an option to turn that off).
   $('close').addEventListener('click', () => setOpen(false));
   if (isBasket) $('body').addEventListener('click', (event) => {
     const back = event.target.closest('[data-basket-back]');

@@ -49,6 +49,8 @@ Defaults:
 2. Run it. Windows SmartScreen may warn because the beta is not code-signed: choose **More info → Run anyway**.
 3. The **Home** window opens. Turn on the LLMs you use and pick an animal for each.
 
+The Home window also has a short **사용법** list (drag, Shift + drag, F8, closing the bubble, right-click menu).
+
 Open Home again any time by clicking the cat icon in the taskbar tray.
 
 ### Connect Grok Build, Antigravity or Cursor
@@ -76,7 +78,7 @@ Sessions waiting for you come first, then working ones, then resting ones.
 A session that rests for 20 minutes moves to the basket. By default the app hides any session after 3 hours without recorded activity; you can change this to 1 hour in the settings tab.
 A waiting session stays on the desktop until it resumes or expires.
 
-Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
+Close it with ×, Esc, or by clicking the pet again. Clicking anywhere else (another app, the desktop, another pet) closes it too, so only one bubble stays open; turn **Close bubble when clicking elsewhere** off in the Settings tab to keep several open. Drag pets anywhere; they remember their spot.
 
 ## Moving pets
 
@@ -87,7 +89,7 @@ Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they re
 
 ## Settings tab
 
-Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), and pet size (75-200% in 25% steps, default 100%; it scales pets, status emoji and the basket, not the bubble), and an arrange mode that lines pets up along the bottom of the home monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
+Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), whether a click elsewhere closes the open bubble (on by default), and pet size (75-200% in 25% steps, default 100%; it scales pets, status emoji and the basket, not the bubble), and an arrange mode that lines pets up along the bottom of the home monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
 
 ## Privacy
 

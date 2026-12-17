@@ -14,6 +14,7 @@ const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
 const { pickMembers, moveGroup, fitsArea } = require('../core/group-drag');
+const { shouldCloseOnBlur } = require('../core/bubble-close');
 const {
   HOOK_PROVIDERS, configPath, hookEnabled, configureHook,
   updateHookScript, hookPromptsEnabled, setHookPrompts,
@@ -58,6 +59,7 @@ const PROVIDERS = [
 ].map((p) => ({ ...p, name: Skins.tool(p.id).name }));
 const providerIds = PROVIDERS.map((p) => p.id);
 
+const menuPets = new Set(); // pets whose right-click menu is showing: the menu may take focus, which is not an outside click
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
@@ -202,6 +204,15 @@ function saveRow(targets) {
   if (DEMO || SHOT || save(rowFile(), targets)) arrangedPositions = targets;
 }
 
+// An open bubble closes when its window loses focus: a click on another app, the desktop or another pet.
+// The window is transparent and click-through outside the pet and the bubble, so losing focus is the only sign of such a click.
+function closeBubbleOnBlur(pet) {
+  if (!shouldCloseOnBlur({ enabled: settings.closeBubbleOnOutside, open: pet.open, dragging: drag?.p === pet, menuOpen: menuPets.has(pet) })) return;
+  pet.open = false;
+  pet.win.setIgnoreMouseEvents(false);
+  if (pet.ready) layout(pet);
+}
+
 function sendAppearance(pet) {
   pet.win.webContents.send('pet:settings', {
     bubbleOpacity: settings.bubbleOpacity,
@@ -320,6 +331,7 @@ function createPet(s, target) {
     event.preventDefault();
     moveToNextDisplay(pet);
   });
+  win.on('blur', () => closeBubbleOnBlur(pet));
   win.webContents.on('did-finish-load', () => {
     pet.ready = true;
     layout(pet);
@@ -710,7 +722,10 @@ function connectMessages() {
       if (motion) pet.pos = motion.to;
       motions.delete(pet);
     },
-    showMenu: (pet) => Menu.buildFromTemplate(menuTemplate()).popup(pet ? { window: pet.win } : {}),
+    showMenu: (pet) => {
+      if (pet) menuPets.add(pet);
+      Menu.buildFromTemplate(menuTemplate()).popup({ ...(pet ? { window: pet.win } : {}), callback: () => { if (pet) menuPets.delete(pet); } });
+    },
   });
   const reflow = () => {
     displayTimer ??= setTimeout(() => {

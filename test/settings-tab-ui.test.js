@@ -53,7 +53,7 @@ test('pet size slider: 75-200 in steps of 25, shows its value, sits in the displ
 test('reset confirm lists pet size among the things that go back', () => {
   assert.match(html, /<b>되돌려요<\/b>[^<]*동물 크기/);
   assert.ok(!/<b>그대로 둬요<\/b>[^<]*동물 크기/.test(html));
-  assert.match(read('src/renderer/home/home.js'), /petScale: 100 \}/);
+  assert.match(read('src/renderer/home/home.js'), /petScale: 100, closeBubbleOnOutside: true \}/);
 });
 
 test('home sends petScale through the same slider path as opacity and paints its value', () => {
@@ -76,3 +76,19 @@ test('a cancelled slider gesture releases the drag state and shows the saved val
   const js = read('src/renderer/home/home.js');
   assert.match(js, /addEventListener\('pointercancel', \(\) => \{ clearTimeout\(sendTimer\); sendTimer = null; setDragging\(false\); paintSettings\(cur\); \}\)/);
 });
+
+
+test('home has the close-on-outside switch and a usage guide that matches the real controls', () => {
+  assert.match(html, /id="opt-closeBubbleOnOutside"/);
+  assert.match(html, /<ul class="howto">/);
+  for (const word of ['Shift', 'F8', 'Esc', '오른쪽']) assert.ok(html.includes(word), word);
+  assert.match(read('src/renderer/home/home.js'), /change\('closeBubbleOnOutside'/);
+});
+
+test('bubble text keeps a thin edge only: the preview and the real bubble use the same rule', () => {
+  const shadow = /text-shadow: 0 0 1px rgba\(255, 249, 240, calc\(1 - var\(--(bubble-a|pv-a, \.88)\)\)\)/;
+  assert.match(read('src/renderer/pet/style.css'), shadow);
+  assert.match(read('src/renderer/home/home.css'), shadow);
+  assert.ok(!/text-shadow:[^;]*3px/.test(read('src/renderer/pet/style.css') + read('src/renderer/home/home.css')));
+});
+

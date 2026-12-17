@@ -29,6 +29,8 @@ function loadMain(savedPositions = {}, savedSettings = {}) {
     BrowserWindow: class {
       bounds = null;
       sent = [];
+      events = new EventEmitter();
+      on(event, handler) { this.events.on(event, handler); return this; }
       webContents = Object.assign(new EventEmitter(), { send: (channel, data) => this.sent.push({ channel, data }) });
       constructor(options) { this.bounds = { x: 0, y: 0, width: options.width, height: options.height }; }
       setBounds(b) { this.bounds = { ...b }; }
