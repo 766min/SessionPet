@@ -94,7 +94,7 @@ test('bubble opacity goes down to 0%: shadow and tail fade with the background, 
   assert.match(homeStyle, /\.preview \{[^}]*rgba\(255, 249, 240, var\(--pv-a, \.88\)\)/);
   assert.match(petJs, /Math\.max\(0, v\.bubbleOpacity\)/);
   assert.ok(!/Math\.max\(40,/.test(petJs));
-  assert.match(html, /0%면 배경이 사라지고 글자만 보여요/);
+  assert.match(html, /0%면 말풍선 배경·그림자·꼬리가 사라져요/);
 });
 
 
