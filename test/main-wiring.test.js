@@ -600,6 +600,48 @@ function loadShiftDrag(files = {}, rightHeight = 800) {
   return { ...main, pos, drag, writes };
 }
 
+test('dragging the basket to another display changes where new pets appear', () => {
+  const t = loadShiftDrag();
+  const before = t.pos('a');
+  const basket = 'resting-basket';
+  const move = { x: 400, y: 0 };
+  t.drag(basket, [move], false, false);
+  assert.ok(t.pos(basket).x >= 1280);
+  assert.equal(t.settings.referenceDisplay, undefined);
+  t.ipc.emit('drag-end', { sender: { id: basket } }, true);
+  const sessions = [...t.pets.values()].flatMap((pet) => pet.id === basket ? pet.session.resting : [pet.session]);
+  t.refreshPets(() => [...sessions, { id: 'new', tool: 'openbot', state: 'working', since: t.clock.now }]);
+  assert.ok(t.pos('new').x >= 1280, 'new pet appears on the basket display');
+  assert.equal(t.files.get('settings.json').referenceDisplay?.id, 2);
+  assert.deepEqual(t.pos('a'), before, 'existing pet stays on the original display');
+});
+
+test('dragging the basket within its display leaves the reference display unchanged', () => {
+  const t = loadShiftDrag();
+  t.settings.referenceDisplay = { id: 2 };
+  t.drag('resting-basket', [{ x: -100, y: 0 }], false);
+  assert.ok(t.pos('resting-basket').x < 1280);
+  assert.equal(t.settings.referenceDisplay.id, 2);
+});
+
+test('dragging an ordinary pet across displays leaves the reference display unchanged', () => {
+  const t = loadShiftDrag();
+  t.drag('a', [{ x: 1300, y: 0 }], false);
+  assert.ok(t.pos('a').x >= 1280);
+  assert.equal(t.settings.referenceDisplay, undefined);
+});
+
+test('dragging an arranged basket across displays leaves the reference display unchanged', () => {
+  const t = loadShiftDrag({ 'settings.json': { arrangeMode: true } });
+  const basket = 'resting-basket';
+  t.drag(basket, [{ x: 400, y: 0 }], false, false);
+  assert.ok(t.pos(basket).x >= 1280);
+  t.ipc.emit('drag-end', { sender: { id: basket } }, true);
+  t.flush();
+  assert.equal(t.settings.referenceDisplay, undefined);
+  assert.ok(t.pos(basket).x < 1280);
+});
+
 test('Shift-drag moves the pets and basket of the same display together and leaves the other display alone', () => {
   const t = loadShiftDrag();
   assert.ok(t.pets.has('resting-basket'));
