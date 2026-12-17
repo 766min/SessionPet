@@ -214,6 +214,12 @@ function recentFiles(now = Date.now(), historyMs = RECENT_HISTORY_MS) {
   const out = new Map();
   const cutoff = now - historyMs;
   const archived = new Set();
+  const windows = path.sep === '\\';
+  const keyOf = (full) => windows ? full.toLowerCase() : full;
+  const record = (full, mtime) => {
+    const key = keyOf(full);
+    out.set(key, [full, Math.max(mtime, out.get(key)?.[1] ?? 0)]);
+  };
   let db;
   try {
     const { DatabaseSync } = require('node:sqlite');
@@ -225,10 +231,17 @@ function recentFiles(now = Date.now(), historyMs = RECENT_HISTORY_MS) {
     `).all(Math.floor(cutoff / 1000));
     for (const { file, mtime, archived: isArchived } of recent) {
       if (typeof file !== 'string') continue;
-      const rel = path.relative(SESS, file);
+      let rollout = file;
+      if (windows && rollout.startsWith('\\\\?\\')) {
+        rollout = rollout.slice(4);
+        // Accept extended drive paths only; leave UNC and device paths excluded.
+        if (!/^[a-z]:\\/i.test(rollout)) continue;
+      }
+      const rel = path.relative(SESS, rollout);
       if (rel.startsWith('..') || path.isAbsolute(rel) || !/^rollout-.*\.jsonl$/.test(path.basename(rel))) continue;
-      if (isArchived) archived.add(path.resolve(file));
-      else out.set(path.resolve(file), mtime);
+      const full = path.resolve(SESS, rel);
+      if (isArchived) archived.add(keyOf(full));
+      else record(full, mtime);
     }
   } catch {
     // Older Codex installations may only have the rollout logs.
@@ -244,11 +257,12 @@ function recentFiles(now = Date.now(), historyMs = RECENT_HISTORY_MS) {
       const full = path.join(dir, f);
       try {
         const mtime = fs.statSync(full).mtimeMs;
-        if (mtime >= cutoff && !archived.has(full)) out.set(full, Math.max(mtime, out.get(full) || 0));
+        if (mtime >= cutoff) record(full, mtime);
       } catch {}
     }
   }
-  return out;
+  for (const key of archived) out.delete(key);
+  return out.values();
 }
 
 function progressOf(plan) {
