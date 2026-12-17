@@ -27,33 +27,6 @@
     return `<span class="st on">● 연결됨 · 세션 ${p.sessions}개 · ${states.join(' · ') || '💤 모두 쉬는 중'}</span>`;
   }
 
-  // Account plan limits: how much of each usage window is left. Only tools with plan windows get the block.
-  const PLAN_TOOLS = new Set(['claude-code', 'codex']);
-  const WINDOW_NAMES = { '5h': '5시간', week: '주간' };
-  const windowName = (w) => WINDOW_NAMES[w.id] || (w.minutes % 60 ? `${w.minutes}분` : `${w.minutes / 60}시간`);
-
-  function resetText(at, now = Date.now()) {
-    if (!at) return '';
-    const min = Math.max(1, Math.round((at - now) / 60000));
-    if (min < 60) return `${min}분 뒤 초기화`;
-    if (min < 24 * 60) return `${Math.round(min / 60)}시간 뒤 초기화`;
-    const d = new Date(at);
-    return `${d.getMonth() + 1}/${d.getDate()} ${'일월화수목금토'[d.getDay()]} 초기화`;
-  }
-
-  function limitsHTML(p) {
-    if (!PLAN_TOOLS.has(p.id) || !p.found || !p.enabled) return '';
-    const l = p.limits;
-    if (!l) return '<div class="lims none" title="요금제 한도를 이 PC 기록에서 읽지 못했어요. API 키나 무료 요금제는 한도가 없을 수 있어요.">한도 정보 없음</div>';
-    const rows = l.windows.map((w) => {
-      const left = Math.max(0, Math.round(100 - w.usedPercent));
-      const level = left <= 10 ? ' low' : left <= 30 ? ' mid' : '';
-      return `<div class="lim${level}" title="${esc(windowName(w))} 한도 ${w.usedPercent}% 사용"><span class="lk">${esc(windowName(w))}</span>`
-        + `<span class="lb"><i data-pct="${left}"></i></span><span class="lv">${left}% 남음</span><span class="lr">${esc(resetText(w.resetsAt))}</span></div>`;
-    }).join('');
-    return `<div class="lims">${l.plan ? `<span class="plan">${esc(l.plan)} 요금제</span>` : ''}${rows}</div>`;
-  }
-
   let last = null;
   function render(d) {
     last = d;
@@ -77,7 +50,6 @@
         <div class="info">
           <div class="name"><b>${esc(p.name)}</b><span class="animal">${on ? `${emoji(p.animal)} ${esc(p.animalName)}` : '동물 없음'}</span></div>
           ${status(p)}
-          ${limitsHTML(p)}
           <div class="path"><code title="${esc(p.dir)}">${esc(p.dir)}</code>${p.found ? `<button class="link" data-open="${esc(p.dir)}">폴더 열기</button>` : p.url ? `<button class="link" data-url="${esc(p.url)}">설치 안내</button>` : ''}</div>
           ${on ? `<div class="sw">${swatch(p.animal).map((c) => `<i data-c="${c}"></i>`).join('')}</div>` : ''}
           <div class="pick${on ? '' : ' off'}" role="radiogroup" aria-label="${esc(p.name)} 동물 고르기${on ? '' : ' (꺼져 있음)'}">${Object.entries(Skins.ANIMALS).map(([a, v]) =>
@@ -86,18 +58,17 @@
         <label class="switch"><input type="checkbox" id="pv-${p.id}" ${p.enabled ? 'checked' : ''}><i></i><span class="sr">${esc(p.name)} 켜기</span></label>`;
       if (on) li.querySelector('.pic').append(sprite(p.animal, p.palettes[0], p.working > 0));
       li.querySelectorAll('.sw i').forEach((i) => { i.style.background = i.dataset.c; });
-      li.querySelectorAll('.lb i').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
       li.querySelectorAll('.pick i').forEach((i) => { i.style.backgroundImage = `url(../../../assets/skins/${i.dataset.skin}.png)`; });
       li.querySelector('input').addEventListener('change', async (e) => {
         const result = await window.home.set('provider:' + p.id, e.target.checked);
         $('provider-error').textContent = result.error || '';
-        render(result);
+        renderIfState(result);
       });
       li.querySelectorAll('.pick button').forEach((b) => b.addEventListener('click', async () => {
         if (b.dataset.animal === p.animal || b.disabled) return;
         const result = await window.home.set('animal:' + p.id, b.dataset.animal);
         $('provider-error').textContent = result.error || '';
-        render(result);
+        renderIfState(result);
       }));
       ul.append(li);
     }
@@ -115,13 +86,182 @@
     login.checked = d.openAtLogin;
     login.disabled = !d.packaged;
     $('login-note').textContent = d.packaged ? '컴퓨터를 켜면 동물들이 바로 나와요' : '설치한 앱에서만 켤 수 있어요';
+    $('opt-hook-prompts').checked = d.hookPrompts;
+    $('opt-hook-prompts').disabled = d.hookControlsDisabled;
+    $('btn-clear-hook-logs').disabled = d.hookControlsDisabled;
+    $('hook-error').textContent = d.hookSetupError || '';
+    syncSettings(d.settings);
   }
 
-  $('opt-login').addEventListener('change', async (e) => render(await window.home.set('openAtLogin', e.target.checked)));
+  // ---------- 설정 탭: every change applies at once, there is no save button ----------
+  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100 };
+  const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
+  let cur = { ...DEFAULTS };     // the values the app has really saved
+  const seq = {};                // newest request per key: an older answer never overwrites a newer choice
+  let dragging = false;          // the slider is being dragged: do not move it from under the finger
+  let draggingScale = false;      // same for the pet size slider
+  const pending = new Set();     // keys with a request on the way: an old update must not flip them back
+
+  function showError(key, msg) { const el = $('e-' + key); if (el) el.textContent = msg || ''; }
+
+  function paintOpacity(v) {
+    $('v-bubbleOpacity').textContent = `${v}%`;
+    $('opt-bubbleOpacity').setAttribute('aria-valuetext', `${v}%`);
+    document.documentElement.style.setProperty('--pv-a', String(v / 100));
+  }
+
+  function paintSize(v) {
+    $('v-petScale').textContent = `${v}%`;
+    $('opt-petScale').setAttribute('aria-valuetext', `${v}%`);
+  }
+
+  function paintSettings(v) {
+    if (!draggingScale && !pending.has('petScale')) { $('opt-petScale').value = v.petScale; paintSize(v.petScale); }
+    if (!dragging && !pending.has('bubbleOpacity')) { $('opt-bubbleOpacity').value = v.bubbleOpacity; paintOpacity(v.bubbleOpacity); }
+    if (!pending.has('textSize')) {
+      for (const r of document.querySelectorAll('input[name="textSize"]')) r.checked = r.value === v.textSize;
+      document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[v.textSize] || 1));
+    }
+    if (!pending.has('displayHours')) for (const r of document.querySelectorAll('input[name="displayHours"]')) r.checked = Number(r.value) === v.displayHours;
+    if (!pending.has('alwaysOnTop')) $('opt-alwaysOnTop').checked = !!v.alwaysOnTop;
+    if (!pending.has('arrangeMode')) $('opt-arrangeMode').checked = !!v.arrangeMode;
+  }
+
+  // a failed request returns only { error }: never feed that to render(), or the cards would vanish
+  function renderIfState(result) { if (result && Array.isArray(result.providers)) render(result); }
+
+  function syncSettings(incoming) {
+    if (incoming) cur = { ...DEFAULTS, ...incoming };
+    paintSettings(cur);
+  }
+
+  // send one value; on failure say why beside the item and put the old value back
+  async function change(key, value) {
+    const n = (seq[key] = (seq[key] || 0) + 1);
+    showError(key, '');
+    pending.add(key);
+    let result;
+    try { result = await window.home.set(key, value); } catch { result = { error: '저장하지 못했어요. 잠시 뒤 다시 해 주세요.' }; }
+    if (n !== seq[key]) return;     // a newer change is already on its way
+    pending.delete(key);
+    if (result.error) {
+      showError(key, result.error);
+      dragging = false;
+      paintSettings(result.settings ? { ...DEFAULTS, ...result.settings } : cur);
+    } else if (!result.settings) {
+      cur = { ...cur, [key]: value };
+    }
+    if (result.settings) cur = { ...DEFAULTS, ...result.settings };
+    renderIfState(result);
+  }
+
+  // one slider: while dragging the pets follow about ten times a second, and the final value is always sent on release
+  function bindSlider(key, el, paint, setDragging) {
+    let sendTimer = null, lastSent = 0;
+    function send(final) {
+      clearTimeout(sendTimer);
+      const run = () => { lastSent = Date.now(); sendTimer = null; change(key, Number(el.value)); };
+      const wait = 100 - (Date.now() - lastSent);
+      if (final || wait <= 0) run(); else sendTimer = setTimeout(run, wait);
+    }
+    el.addEventListener('pointerdown', () => setDragging(true));
+    el.addEventListener('input', () => { paint(Number(el.value)); send(false); });
+    el.addEventListener('change', () => { setDragging(false); send(true); });
+    el.addEventListener('blur', () => setDragging(false));
+    // a cancelled touch or pen gesture sends no change: drop the pending send and show the saved value again
+    el.addEventListener('pointercancel', () => { clearTimeout(sendTimer); sendTimer = null; setDragging(false); paintSettings(cur); });
+    window.addEventListener('pointerup', () => setTimeout(() => setDragging(false), 0));
+  }
+  bindSlider('bubbleOpacity', $('opt-bubbleOpacity'), paintOpacity, (on) => { dragging = on; });
+  bindSlider('petScale', $('opt-petScale'), paintSize, (on) => { draggingScale = on; });
+  for (const r of document.querySelectorAll('input[name="textSize"]')) {
+    r.addEventListener('change', () => { document.documentElement.style.setProperty('--pv-s', String(TEXT_SCALE[r.value] || 1)); change('textSize', r.value); });
+  }
+  for (const r of document.querySelectorAll('input[name="displayHours"]')) r.addEventListener('change', () => change('displayHours', Number(r.value)));
+  $('opt-alwaysOnTop').addEventListener('change', (e) => change('alwaysOnTop', e.target.checked));
+  $('opt-arrangeMode').addEventListener('change', (e) => change('arrangeMode', e.target.checked));
+
+  // ---------- tabs ----------
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const scrollOf = {};
+  function selectTab(tab, focus) {
+    const main = document.querySelector('main');
+    const old = tabs.find((t) => t.getAttribute('aria-selected') === 'true');
+    if (old) scrollOf[old.id] = main.scrollTop;
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    main.scrollTop = scrollOf[tab.id] || 0;
+    if (focus) tab.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectTab(t));
+    t.addEventListener('keydown', (e) => {
+      const to = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      selectTab(tabs[to], true);
+    });
+  });
+
+  // ---------- 설정 초기화: a confirm screen first; cancel changes nothing ----------
+  const dialog = $('reset-dialog');
+  let dialogFrom = null;
+  function closeDialog() { dialog.hidden = true; (dialogFrom || $('btn-reset-settings')).focus(); dialogFrom = null; }
+  $('btn-reset-settings').addEventListener('click', () => {
+    dialogFrom = $('btn-reset-settings');
+    $('ok-resetSettings').textContent = '';
+    showError('resetSettings', '');
+    dialog.hidden = false;
+    $('rd-cancel').focus();
+  });
+  $('rd-cancel').addEventListener('click', closeDialog);
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) closeDialog(); });
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeDialog(); return; }
+    if (e.key !== 'Tab') return;
+    const f = [$('rd-cancel'), $('rd-ok')];
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[1].focus(); } else if (!e.shiftKey && i === 1) { e.preventDefault(); f[0].focus(); }
+  });
+  $('rd-ok').addEventListener('click', async () => {
+    closeDialog();
+    let result;
+    try { result = await window.home.set('resetSettings', true); } catch { result = { error: '설정을 되돌리지 못했어요. 잠시 뒤 다시 해 주세요.' }; }
+    if (result.error) showError('resetSettings', result.error);
+    else $('ok-resetSettings').textContent = '표시와 동작 설정을 기본값으로 되돌렸어요.';
+    if (result.settings) cur = { ...DEFAULTS, ...result.settings };
+    else if (!result.error) cur = { ...DEFAULTS };
+    paintSettings(cur);
+    renderIfState(result);
+  });
+
+  $('opt-login').addEventListener('change', async (e) => {
+    showError('openAtLogin', '');
+    let result;
+    try { result = await window.home.set('openAtLogin', e.target.checked); } catch { result = { error: '저장하지 못했어요. 잠시 뒤 다시 해 주세요.' }; }
+    showError('openAtLogin', result.error);
+    if (result.error && !result.providers) e.target.checked = !e.target.checked;
+    renderIfState(result);
+  });
+  $('opt-hook-prompts').addEventListener('change', async (e) => {
+    const result = await window.home.set('hookPrompts', e.target.checked);
+    renderIfState(result);
+    $('hook-result').textContent = result.error || '';
+  });
+  $('btn-clear-hook-logs').addEventListener('click', async () => {
+    if (!window.confirm('Grok Build, Antigravity, Cursor의 Session Pet 훅 기록을 모두 지울까요? 도구의 원본 기록과 설정은 그대로예요.')) return;
+    const result = await window.home.set('clearHookLogs', true);
+    renderIfState(result);
+    $('hook-result').textContent = result.error || 'Session Pet 훅 기록을 지웠어요.';
+  });
   $('btn-reset').addEventListener('click', () => window.home.resetPositions());
   $('btn-quit').addEventListener('click', () => window.home.quit());
   $('btn-close').addEventListener('click', () => window.close());
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
-  window.home.onUpdate((d) => { if (!document.activeElement || document.activeElement.tagName !== 'INPUT') render(d); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dialog.hidden) window.close(); });
+  window.home.onUpdate((d) => { if (!dragging) render(d); });
   window.home.get().then(render);
 })();

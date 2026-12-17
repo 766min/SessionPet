@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execSync } = require('node:child_process');
-const { configureHook, configPath, hookEnabled } = require('../src/providers/hooks/setup');
-const { readHookSessions, sessionFromLines } = require('../src/providers/hooks/reader');
+const { configureHook, configPath, hookEnabled, updateHookScript, setHookPrompts } = require('../src/providers/hooks/setup');
+const { readHookSessions, sessionFromLines, cleanHookLogs } = require('../src/providers/hooks/reader');
+const { RECENT_HISTORY_MS } = require('../src/core/session-policy');
 
 test('desktop hook setup preserves user settings and avoids duplicate entries', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session pet setup '));
@@ -31,11 +32,81 @@ test('desktop hook setup preserves user settings and avoids duplicate entries', 
 test('an older turn cannot stop the current session', () => {
   const lines = [
     { phase: 'start', generation: '1', at: 1 },
-    { phase: 'start', generation: '2', at: 2, prompt: 'New request' },
+    { phase: 'start', generation: '2', at: 2, version: 2, prompt: 'New request' },
     { phase: 'stop', generation: '1', at: 3 },
   ].map((event) => JSON.stringify({ session: 'same', ...event }));
   assert.equal(sessionFromLines(lines, 'cursor', 4).state, 'working');
-  assert.equal(sessionFromLines(lines, 'cursor', 4).title, 'New request');
+  assert.equal(sessionFromLines(lines, 'cursor', 4, { includePrompts: true }).title, 'New request');
+});
+
+test('hook upgrade, expiration and explicit clearing leave original tool files alone', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session pet retention '));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const root = path.join(home, 'SessionPet', 'hooks');
+  const dir = path.join(root, 'cursor');
+  const write = (file, data) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+    return file;
+  };
+  const now = Date.now();
+  const legacy = write(path.join(dir, 'a'.repeat(64) + '.jsonl'), JSON.stringify({
+    session: 'legacy', at: now - 2000, phase: 'start', prompt: 'old private request', cwd: home,
+  }) + '\n');
+  const expired = write(path.join(dir, 'b'.repeat(64) + '.v2.jsonl'), '');
+  const fresh = write(path.join(dir, 'c'.repeat(64) + '.v2.jsonl'), '');
+  const resumed = write(path.join(dir, 'a'.repeat(64) + '.v2.jsonl'), JSON.stringify({
+    session: 'legacy', at: now - 1000, phase: 'stop', version: 2,
+  }) + '\n');
+  const foreign = write(path.join(dir, 'user.jsonl'), 'other');
+  const marker = write(path.join(root, 'cursor.enabled'), '');
+  const script = write(path.join(root, 'session-pet-hook.ps1'), 'old script');
+  const userFiles = ['.claude/projects/original.jsonl', '.codex/sessions/original.jsonl',
+    'OpenBot/openbot.db', '.cursor/hooks.json'].map((name) => write(path.join(home, name), 'keep'));
+  updateHookScript(root);
+  assert.match(fs.readFileSync(script, 'utf8'), /save-prompts\.enabled/);
+  assert.match(fs.readFileSync(legacy, 'utf8'), /old private request/);
+  for (const includePrompts of [false, true]) {
+    const [session] = readHookSessions(root, now, { includePrompts });
+    assert.equal(session.title, 'Agent session');
+    assert.equal(session.state, 'idle');
+    assert.equal(session.prompt, null);
+    assert.equal(session.cwd, undefined);
+  }
+  const old = new Date(now - RECENT_HISTORY_MS - 1000);
+  for (const file of [expired, legacy]) fs.utimesSync(file, old, old);
+  cleanHookLogs({ root, now });
+  assert.equal(fs.existsSync(expired), false);
+  assert.equal(fs.existsSync(legacy), true);
+  assert.equal(fs.existsSync(fresh), true);
+  cleanHookLogs({ root, clear: true });
+  assert.equal(fs.existsSync(legacy), false);
+  assert.equal(fs.existsSync(fresh), false);
+  assert.equal(fs.existsSync(resumed), false);
+  for (const file of [foreign, marker, script, ...userFiles]) assert.equal(fs.existsSync(file), true);
+  for (const file of userFiles) assert.equal(fs.readFileSync(file, 'utf8'), 'keep');
+});
+
+test('narrowing the display window does not shorten hook retention', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-hook-age-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const root = path.join(home, 'hooks');
+  const dir = path.join(root, 'cursor');
+  const now = Date.now();
+  fs.mkdirSync(dir, { recursive: true });
+  const files = [59, 61, 181].map((minutes, index) => {
+    const file = path.join(dir, String(index).repeat(64) + '.v2.jsonl');
+    const at = now - minutes * 60_000;
+    fs.writeFileSync(file, JSON.stringify({ session: String(minutes), at, phase: 'start' }) + '\n');
+    fs.utimesSync(file, new Date(at), new Date(at));
+    return file;
+  });
+  const read = (hours) => readHookSessions(root, now, { enabled: () => true, historyMs: hours * 3_600_000 })
+    .map((session) => session.id).sort();
+  assert.deepEqual(read(1), ['cursor:59']);
+  cleanHookLogs({ root, now });
+  assert.deepEqual(files.map((file) => fs.existsSync(file)), [true, true, false]);
+  assert.deepEqual(read(3), ['cursor:59', 'cursor:61']);
 });
 
 test('configured Windows hooks feed Grok, Antigravity and Cursor sessions', { skip: process.platform !== 'win32' }, (t) => {
@@ -59,7 +130,8 @@ test('configured Windows hooks feed Grok, Antigravity and Cursor sessions', { sk
       input: JSON.stringify(payload), windowsHide: true, env: { ...process.env, ...extraEnv },
     }));
   };
-  const byId = (id) => readHookSessions(options.root).find((session) => session.tool === id);
+  const byId = (id, includePrompts = false) => readHookSessions(options.root, undefined, { includePrompts })
+    .find((session) => session.tool === id);
   assert.deepEqual(send('cursor', 'beforeSubmitPrompt', {
     ...cursor, hook_event_name: 'beforeSubmitPrompt', prompt: '한글 요청',
   }), { continue: true });
@@ -70,8 +142,17 @@ test('configured Windows hooks feed Grok, Antigravity and Cursor sessions', { sk
   send('gemini', 'PostToolUse', { ...gemini, hookEventName: 'PostToolUse', toolCall: { name: 'read_file' } });
   send('grok', 'UserPromptSubmit', { ...grok, hookEventName: 'user_prompt_submit', prompt: 'Fix tests' });
   assert.equal(readHookSessions(options.root).length, 3);
-  assert.equal(byId('cursor').title, '한글 요청');
-  assert.equal(byId('gemini').activity, 'read_file');
+  for (const id of ['grok', 'gemini', 'cursor']) {
+    const dir = path.join(options.root, id);
+    const files = fs.readdirSync(dir);
+    assert.equal(files.length, 1);
+    const records = fs.readFileSync(path.join(dir, files[0]), 'utf8').trim().split('\n').map(JSON.parse);
+    for (const record of records) {
+      assert.deepEqual(Object.keys(record).sort(), ['at', 'generation', 'phase', 'session', 'version']);
+    }
+    assert.equal(byId(id).title, 'Agent session');
+  }
+  assert.equal(byId('gemini').state, 'working');
   assert.equal(byId('grok').state, 'working');
 
   send('grok', 'Notification', { ...grok, hookEventName: 'notification', notificationType: 'permission_prompt' });
@@ -88,6 +169,15 @@ test('configured Windows hooks feed Grok, Antigravity and Cursor sessions', { sk
   assert.equal(byId('gemini').state, 'idle');
   send('cursor', 'stop', { ...cursor, hook_event_name: 'stop', status: 'aborted' });
   assert.equal(byId('cursor').state, 'idle');
+  setHookPrompts(true, options.root);
+  send('cursor', 'beforeSubmitPrompt', { ...cursor, hook_event_name: 'beforeSubmitPrompt', prompt: 'Opted-in request' });
+  assert.equal(byId('cursor', true).prompt, 'Opted-in request');
+  assert.equal(byId('cursor').prompt, null);
+  setHookPrompts(false, options.root);
+  send('cursor', 'beforeSubmitPrompt', { ...cursor, hook_event_name: 'beforeSubmitPrompt', prompt: 'Never saved' });
+  assert.equal(byId('cursor', true).prompt, null);
+  const [cursorLog] = fs.readdirSync(path.join(options.root, 'cursor'));
+  assert.doesNotMatch(fs.readFileSync(path.join(options.root, 'cursor', cursorLog), 'utf8'), /Never saved/);
   configureHook('cursor', false, options);
   assert.equal(byId('cursor'), undefined);
 });

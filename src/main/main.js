@@ -8,21 +8,35 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { randomUUID } = require('node:crypto');
+const { performance } = require('node:perf_hooks');
 const { readDesktopSessions, readPlanLimits } = require('../providers');
 const { startApp } = require('./startup');
 const { createHomeSettings } = require('./home-settings');
 const { registerHomeMessages, registerPetMessages } = require('./ipc');
-const { HOOK_PROVIDERS, configPath, hookEnabled, configureHook } = require('../providers/hooks/setup');
+const { pickMembers, moveGroup, fitsArea } = require('../core/group-drag');
+const {
+  HOOK_PROVIDERS, configPath, hookEnabled, configureHook,
+  updateHookScript, hookPromptsEnabled, setHookPrompts,
+} = require('../providers/hooks/setup');
+const { cleanHookLogs } = require('../providers/hooks/reader');
 const { isRecentSession, partitionSessions, REST_AFTER_MS } = require('../core/session-policy');
+const { DISPLAY_DEFAULTS, displaySettings } = require('../core/display-settings');
+const {
+  petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets,
+} = require('../core/pet-placement');
+const { orderDisplays, nextDisplay, mapToArea, referenceOf, resolveReference } = require('../core/display-order');
 
 const DEMO = process.argv.includes('--demo');
 const SHOT = (process.argv.find((x) => x.startsWith('--shot=')) || '').slice(7);
 // the demo keeps its own settings and spots, so it never changes the real app's settings
 if (DEMO) app.setPath('userData', path.join(app.getPath('temp'), 'SessionPet-demo'));
 const DEMO_START = Date.now();
-const OPEN_W = 340, OPEN_H = 460;   // window size while the bubble is open
-const CAT_W = 56, CAT_H = 68;       // window size while closed (just the cat)
-const GAP = 64;                     // spacing between new cats
+const OPEN_W = 340, OPEN_H = 460;   // window size while the bubble is open, with the pet at 100%
+const BASE_PET_H = petSize().height;
+// pet window, gap and row step at the size picked in settings
+const cat = (scale = settings.petScale) => petSize(scale);
+// the bubble keeps its room when the pet grows: the open window gets taller by the same amount
+const openHeight = (scale = settings.petScale) => OPEN_H + Math.max(0, petSize(scale).height - BASE_PET_H);
 // Tools differ only by skin; the one table lives in src/core/skins.js.
 const Skins = require('../core/skins');
 const { pickSkin } = require('../core/skin-order');
@@ -30,6 +44,7 @@ const { takenAnimals, settleAnimals } = require('../core/animal-pick');
 const toolName = (tool) => Skins.tool(tool).name;
 const BASKET_ID = 'resting-basket';
 const posFile = () => path.join(app.getPath('userData'), 'positions.json');
+const rowFile = () => path.join(app.getPath('userData'), 'arranged-positions.json');
 const cfgFile = () => path.join(app.getPath('userData'), 'settings.json');
 
 // LLMs a user can register on the home screen: only where their records live; name and skin come from skins.js
@@ -45,8 +60,14 @@ const providerIds = PROVIDERS.map((p) => p.id);
 
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
-let settings = { providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
+let settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
+let arrangedPositions = {}, appliedArrangeMode = false;
+let startupSkins = new Map();
+let appliedSettings = { ...DISPLAY_DEFAULTS };
+let motionTimer, displayTimer;
+const motions = new Map();
 let homeWin = null, lastAll = [];
+let hookSetupError = null, lastHookCleanup = 0;
 const enabled = (id) => Object.hasOwn(HOOK_PROVIDERS, id) ? hookEnabled(id) : settings.providers[id] !== false;
 const animalOf = (tool) => Skins.animalFor(tool, settings.animals);
 const found = (p) => fs.existsSync(p.probe(p.dir()));
@@ -65,73 +86,247 @@ function save(file, data) {
     return false;
   }
 }
-const home = () => { const a = screen.getPrimaryDisplay().workArea; return { x: a.x + a.width - CAT_W - 40, y: a.y + a.height - CAT_H - 8 }; };
+// The display the pets live on: the one F8 last chose (saved in settings.json), or the primary one
+// when none was chosen or the chosen one is not connected right now.
+function referenceDisplay() {
+  const primary = screen.getPrimaryDisplay();
+  return settings.referenceDisplay ? resolveReference(screen.getAllDisplays(), settings.referenceDisplay, primary) : primary;
+}
+const referenceArea = () => referenceDisplay().workArea;
+const home = () => { const a = referenceArea(), c = cat(); return { x: a.x + a.width - c.width - 40, y: a.y + a.height - c.height - 8 }; };
 
-function clampCat(p, point = { x: Math.round(p.x + CAT_W / 2), y: Math.round(p.y + CAT_H / 2) }) {
+function clampCat(p, point = { x: Math.round(p.x + cat().width / 2), y: Math.round(p.y + cat().height / 2) }) {
   const a = screen.getDisplayNearestPoint(point).workArea;
-  return { x: Math.min(Math.max(p.x, a.x), a.x + a.width - CAT_W), y: Math.min(Math.max(p.y, a.y), a.y + a.height - CAT_H), a };
+  return { ...clampToWorkArea(p, a, settings.petScale), a };
 }
 
 // keep the cat where the user put it; when open, grow the window around it so the bubble fits on screen
 function layout(pet, point) {
   const c = clampCat(pet.pos, point); pet.pos = { x: c.x, y: c.y };
+  const { width: CAT_W, height: CAT_H } = cat(), OPEN_HEIGHT = openHeight();
   let b, l;
   if (!pet.open) {
     b = { x: c.x, y: c.y, width: CAT_W, height: CAT_H };
     l = { catLeft: 0, catTop: 0, dir: 'up', W: CAT_W, H: CAT_H, visH: CAT_H };
   } else {
     const a = c.a;
-    const wx = Math.min(Math.max(Math.round(c.x + CAT_W / 2 - OPEN_W / 2), a.x), a.x + a.width - OPEN_W);
+    const width = Math.min(OPEN_W, a.width);
+    const wx = Math.min(Math.max(Math.round(c.x + CAT_W / 2 - width / 2), a.x), a.x + a.width - width);
     const upRoom = c.y - a.y;
     const downRoom = a.y + a.height - (c.y + CAT_H);
-    const up = upRoom >= OPEN_H - CAT_H || upRoom > downRoom;
-    const wy = up ? Math.max(a.y, c.y - (OPEN_H - CAT_H)) : c.y;
-    b = { x: wx, y: wy, width: OPEN_W, height: OPEN_H };
-    const visH = up ? OPEN_H : Math.min(OPEN_H, a.y + a.height - wy);
-    l = { catLeft: c.x - wx, catTop: c.y - wy, dir: up ? 'up' : 'down', W: OPEN_W, H: OPEN_H, visH };
+    const up = upRoom >= OPEN_HEIGHT - CAT_H || upRoom > downRoom;
+    const wy = up ? Math.max(a.y, c.y - (OPEN_HEIGHT - CAT_H)) : c.y;
+    b = { x: wx, y: wy, width, height: OPEN_HEIGHT };
+    const visH = up ? OPEN_HEIGHT : Math.min(OPEN_HEIGHT, a.y + a.height - wy);
+    l = { catLeft: c.x - wx, catTop: c.y - wy, dir: up ? 'up' : 'down', W: width, H: OPEN_HEIGHT, visH };
   }
   pet.win.setBounds(b);
   pet.win.webContents.send('layout', { ...l, CAT_W, CAT_H, open: pet.open });
 }
 
-function freeSpot() {
-  const h = home(), taken = [...pets.values()].map((p) => p.pos);
-  for (let i = 0; i < 30; i++) {
-    const p = { x: h.x - i * GAP, y: h.y };
-    if (!taken.some((t) => Math.abs(t.x - p.x) < GAP - 8 && Math.abs(t.y - p.y) < CAT_H)) return p;
-  }
-  return h;
+function savedSpot(id) {
+  const spot = positions[id];
+  return Number.isFinite(spot?.x) && Number.isFinite(spot?.y) ? spot : null;
 }
 
-function savePetPlacement(pet) {
+function freeSpot(taken) {
+  const area = referenceArea();
+  const first = clampToWorkArea(home(), area, settings.petScale);
+  const { height, step } = cat();
+  for (let y = first.y; y >= area.y; y -= height) {
+    for (let x = first.x; x >= area.x; x -= step) {
+      const pos = { x, y };
+      if (!taken.some((spot) => overlaps(spot, pos, settings.petScale))) return pos;
+    }
+  }
+  return first;
+}
+
+function freePlacement(id, taken, visible = []) {
+  const fallbackBasket = basketPosition(referenceArea(), settings.petScale);
+  const saved = savedSpot(id);
+  const spot = saved && clampCat(saved);
+  if (id === BASKET_ID) return spot || fallbackBasket;
+  if (spot && sameSpot(spot, saved)) return spot;
+  const basket = savedSpot(BASKET_ID);
+  const reserved = [...taken, basket ? clampCat(basket) : fallbackBasket];
+  if (spot) {
+    // A pet displaced by a display change must also avoid saved spots restored later.
+    for (const other of visible) {
+      const savedOther = savedSpot(other.id);
+      if (savedOther && sameSpot(clampCat(savedOther), savedOther)) reserved.push(savedOther);
+    }
+  }
+  return spot && !reserved.some((other) => overlaps(other, spot, settings.petScale)) ? spot : freeSpot(reserved);
+}
+
+function movePets() {
+  const now = performance.now();
+  for (const [pet, { from, to, at }] of motions) {
+    const t = Math.min(1, (now - at) / 160);
+    const ease = 1 - (1 - t) ** 3;
+    pet.pos = {
+      x: Math.round(from.x + (to.x - from.x) * ease),
+      y: Math.round(from.y + (to.y - from.y) * ease),
+    };
+    // The window keeps its size and renderer while it moves.
+    pet.win.setBounds({ ...pet.pos, width: cat().width, height: cat().height });
+    if (t === 1) motions.delete(pet);
+  }
+  if (motions.size) motionTimer = setTimeout(movePets, 16);
+  else motionTimer = undefined;
+}
+
+const sameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y;
+
+function placePet(pet, target, close = false) {
+  if (drag?.p === pet) return;
+  const motion = motions.get(pet);
+  if (!close && sameSpot(motion?.to ?? pet.pos, target)) return;
+  motions.delete(pet);
+  const wasOpen = pet.open;
+  pet.open = false;
+  if (wasOpen) pet.win.setIgnoreMouseEvents(false);
+  const { a } = clampCat(pet.pos);
+  const animate = pet.ready && !sameSpot(pet.pos, target)
+    && sameSpot(clampToWorkArea(pet.pos, a, settings.petScale), pet.pos) && sameSpot(clampToWorkArea(target, a, settings.petScale), target);
+  if (!animate) pet.pos = { x: target.x, y: target.y };
+  if (pet.ready) layout(pet);
+  if (!animate) return;
+  motions.set(pet, { from: pet.pos, to: target, at: performance.now() });
+  motionTimer ??= setTimeout(movePets, 16);
+}
+
+function saveRow(targets) {
+  if (JSON.stringify(arrangedPositions) === JSON.stringify(targets)) return;
+  if (DEMO || SHOT || save(rowFile(), targets)) arrangedPositions = targets;
+}
+
+function sendAppearance(pet) {
+  pet.win.webContents.send('pet:settings', {
+    bubbleOpacity: settings.bubbleOpacity,
+    textSize: settings.textSize,
+    petScale: settings.petScale,
+  });
+}
+
+function alwaysOnTop(pet) {
+  return pet.id === BASKET_ID || settings.alwaysOnTop;
+}
+
+// A new size keeps each pet's feet where they were, pulls it onto the screen and stores the result.
+function rescalePets(from, to) {
+  // A pet standing in a stand-in spot (its saved spot is on a disconnected display) must not overwrite that saved spot.
+  const atSavedSpot = new Set();
+  for (const pet of pets.values()) {
+    const motion = motions.get(pet);
+    if (motion) pet.pos = motion.to;
+    motions.delete(pet);
+    if (sameSpot(savedSpot(pet.id), pet.pos)) atSavedSpot.add(pet);
+  }
+  for (const [id, spot] of Object.entries(positions)) {
+    if (savedSpot(id)) positions[id] = { ...spot, ...rescaleAtFeet(spot, from, to) };
+  }
+  for (const pet of pets.values()) {
+    pet.pos = rescaleAtFeet(pet.pos, from, to);
+    if (pet.ready) layout(pet); else pet.pos = clampCat(pet.pos);
+    if (!appliedArrangeMode && !DEMO && !SHOT && atSavedSpot.has(pet)) savePetPlacement(pet);
+  }
+  if (!DEMO && !SHOT) save(posFile(), positions);
+}
+
+// F8: every pet and the basket go to the next display (left to right, last to first). The pressed pet's display
+// is the starting point (in arrange mode, the display the row stands on). Free spots move with them and the new
+// display is remembered, so turning arrange mode off or restarting does not send anyone back.
+function moveToNextDisplay(source) {
+  if (drag) return;
+  const displays = screen.getAllDisplays();
+  if (displays.length < 2) return;
+  const at = (p) => screen.getDisplayNearestPoint({ x: Math.round(p.x + cat().width / 2), y: Math.round(p.y + cat().height / 2) });
+  for (const pet of pets.values()) {
+    const motion = motions.get(pet);
+    if (motion) pet.pos = motion.to;
+    motions.delete(pet);
+  }
+  const target = nextDisplay(displays, appliedArrangeMode ? referenceDisplay() : at(source.pos));
+  if (!target) return;
+  const to = target.workArea;
+  const moved = new Map();
+  for (const pet of pets.values()) {
+    if (!appliedArrangeMode) moved.set(pet, { atSpot: sameSpot(savedSpot(pet.id), pet.pos), pos: mapToArea(pet.pos, at(pet.pos).workArea, to, settings.petScale) });
+    if (pet.open) {
+      pet.open = false;
+      pet.win.setIgnoreMouseEvents(false);
+    }
+  }
+  for (const [id, spot] of Object.entries(positions)) {
+    if (savedSpot(id)) positions[id] = { ...spot, ...mapToArea(spot, at(spot).workArea, to, settings.petScale) };
+  }
+  settings.referenceDisplay = referenceOf(target);
+  if (!DEMO && !SHOT) save(cfgFile(), settings);
+  for (const [pet, { atSpot, pos }] of moved) {
+    pet.pos = pos;
+    if (pet.ready) layout(pet);
+    if (atSpot && positions[pet.id]) positions[pet.id] = { ...positions[pet.id], x: pet.pos.x, y: pet.pos.y };
+  }
+  if (!DEMO && !SHOT) save(posFile(), positions);
+  // arrange mode: the row is laid out again on the new display
+  if (appliedArrangeMode) {
+    for (const pet of pets.values()) if (pet.ready) layout(pet);
+    tick();
+  }
+}
+
+function applyWindowSettings() {
+  const changedAppearance = settings.bubbleOpacity !== appliedSettings.bubbleOpacity || settings.textSize !== appliedSettings.textSize
+    || settings.petScale !== appliedSettings.petScale;
+  const changedLayer = settings.alwaysOnTop !== appliedSettings.alwaysOnTop;
+  if (settings.petScale !== appliedSettings.petScale) rescalePets(appliedSettings.petScale, settings.petScale);
+  for (const pet of pets.values()) {
+    if (changedLayer && pet.id !== BASKET_ID) pet.win.setAlwaysOnTop(alwaysOnTop(pet), 'floating');
+    if (changedAppearance && pet.ready) sendAppearance(pet);
+  }
+  appliedSettings = displaySettings(settings);
+}
+
+function savePetPlacement(pet, target = pet.pos, write = true) {
   delete positions[pet.id];
-  positions[pet.id] = { ...pet.pos, animal: pet.animal, palette: pet.palette };
+  positions[pet.id] = { x: target.x, y: target.y, animal: pet.animal, palette: pet.palette };
   const basket = positions[BASKET_ID];
   positions = Object.fromEntries(Object.entries(positions).filter(([id]) => id !== BASKET_ID).slice(-40));
   if (basket) positions[BASKET_ID] = basket;
-  save(posFile(), positions);
+  if (write) save(posFile(), positions);
 }
 
-function createPet(s) {
+function createPet(s, target) {
   const animal = s.id === BASKET_ID ? 'basket' : s.animal || animalOf(s.tool);
-  const saved = positions[s.id];
   const palette = s.palette || 'default';
   const win = new BrowserWindow({
-    width: CAT_W, height: CAT_H, transparent: true, frame: false, resizable: false, hasShadow: false, show: false,
-    alwaysOnTop: true, skipTaskbar: true, maximizable: false, fullscreenable: false, backgroundColor: '#00000000',
+    width: cat().width, height: cat().height, transparent: true, frame: false, resizable: false, hasShadow: false, show: false,
+    alwaysOnTop: alwaysOnTop(s), skipTaskbar: true, maximizable: false, fullscreenable: false, backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, '..', 'preload', 'pet.js'), contextIsolation: true, nodeIntegration: false },
   });
-  win.setAlwaysOnTop(true, 'floating');
+  win.setAlwaysOnTop(alwaysOnTop(s), 'floating');
   win.setVisibleOnAllWorkspaces(true);
-  // A saved spot that another pet already sits on (e.g. a session that went to rest) gets a free spot instead.
-  const onTop = (p) => [...pets.values()].some((t) => Math.abs(t.pos.x - p.x) < CAT_W / 2 && Math.abs(t.pos.y - p.y) < CAT_H / 2);
-  const spot = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && !onTop(saved) ? saved : freeSpot();
-  const { x, y } = clampCat(spot);
-  const pet = { id: s.id, win, animal, palette, open: false, session: s, pos: { x, y } };
+  const { x, y } = target ?? freePlacement(s.id, [...pets.values()].map((pet) => pet.pos));
+  const pet = { id: s.id, win, animal, palette, open: false, session: s, pos: { x, y }, ready: false };
   pets.set(s.id, pet);
-  if (!DEMO && !SHOT) savePetPlacement(pet);
+  if (!settings.arrangeMode && !DEMO && !SHOT) savePetPlacement(pet, savedSpot(pet.id) ?? pet.pos);
   win.loadFile(path.join(__dirname, '..', 'renderer', 'pet', 'index.html'), { query: { animal, palette } });
-  win.webContents.on('did-finish-load', () => { layout(pet); send(pet); win.showInactive(); });
+  // F8 is read only while this window has the keyboard focus (no global shortcut): in other apps F8 stays theirs.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F8' || input.isAutoRepeat) return;
+    if (input.shift || input.control || input.alt || input.meta) return;
+    event.preventDefault();
+    moveToNextDisplay(pet);
+  });
+  win.webContents.on('did-finish-load', () => {
+    pet.ready = true;
+    layout(pet);
+    sendAppearance(pet);
+    send(pet);
+    win.showInactive();
+  });
   return pet;
 }
 
@@ -175,17 +370,33 @@ function demoStory(now, m) {
   ];
 }
 
-const tick = () => refreshPets(DEMO ? demoSessions : readDesktopSessions);
+function tick() {
+  if (!DEMO && !SHOT && Date.now() - lastHookCleanup >= 60_000) {
+    lastHookCleanup = Date.now();
+    try { cleanHookLogs({ now: lastHookCleanup }); } catch { /* Retry on the next maintenance pass. */ }
+  }
+  refreshPets(DEMO ? demoSessions : readDesktopSessions);
+}
 
 function refreshPets(readSessions) {
   let list;
   const now = Date.now();
-  try { list = readSessions(); } catch { list = []; }
-  lastAll = list.filter((s) => isRecentSession(s, now));
-  list = lastAll.filter((s) => enabled(s.tool))
+  const historyMs = settings.displayHours * 60 * 60 * 1000;
+  try { list = readSessions({ enabled, includeHookPrompts: !DEMO && hookPromptsEnabled(), now, historyMs }); } catch { list = []; }
+  lastAll = list.filter((s) => enabled(s.tool) && isRecentSession(s, now, historyMs));
+  list = lastAll
     .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
   const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
-  const { visible, resting } = partitionSessions(list, now, (id) => pets.get(id)?.open || drag?.p.id === id);
+  const changedMode = settings.arrangeMode !== appliedArrangeMode;
+  const transition = changedMode && !drag;
+  const arranged = transition ? settings.arrangeMode : appliedArrangeMode;
+  const partition = partitionSessions(list, now, (id) =>
+    (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
+  const { visible, resting, targets } = arranged
+    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale)
+    : partition;
+  if (targets) saveRow(targets);
+  applyWindowSettings();
   // Reserve the skins of pets staying on screen before assigning any new ones.
   const worn = [];
   for (const s of visible) {
@@ -194,11 +405,25 @@ function refreshPets(readSessions) {
     s.palette = old.palette;
     worn.push(s);
   }
-  for (const s of visible.filter((s) => !s.palette).sort(byAge)) {
+  const newcomers = visible.filter((s) => !s.palette).sort(byAge);
+  if (startupSkins.size) {
+    // Providers can become ready on different polls. Restore each saved session once.
+    for (const s of newcomers) {
+      const saved = startupSkins.get(s.id);
+      if (saved?.animal !== s.animal || !Skins.paletteNames(s.animal).includes(saved.palette)) continue;
+      if (worn.some((pet) => pet.animal === s.animal && pet.palette === saved.palette)) continue;
+      s.palette = saved.palette;
+      worn.push(s);
+    }
+    // A first appearance in the basket also consumes the saved skin.
+    for (const s of list) startupSkins.delete(s.id);
+  }
+  for (const s of newcomers) {
+    if (s.palette) continue;
     s.palette = pickSkin(Skins.paletteNames(s.animal), s.animal, worn);
     worn.push(s);
   }
-  if (resting.length) {
+  if (resting.length || drag?.p.id === BASKET_ID) {
     visible.push({
       id: BASKET_ID,
       title: '쉬는 세션',
@@ -210,50 +435,88 @@ function refreshPets(readSessions) {
     });
   }
   const alive = new Set(visible.map((s) => s.id));
+  if (arranged && drag) alive.add(drag.p.id);
   for (const [id, pet] of pets) {
     if (alive.has(id)) continue;
-    if (drag?.p === pet) { savePetPlacement(pet); drag = null; }
+    if (drag?.p === pet) {
+      if (!arranged && !DEMO && !SHOT) savePetPlacement(pet);
+      drag = null;
+    }
+    motions.delete(pet);
     pet.win.destroy();
     pets.delete(id);
   }
   // Restore saved placements before new pets take their spots.
-  if (!DEMO) visible.sort((a, b) => Number(Boolean(positions[b.id])) - Number(Boolean(positions[a.id])) || byAge(a, b));
+  if (!arranged) visible.sort((a, b) => Number(b.id === BASKET_ID) - Number(a.id === BASKET_ID)
+    || Number(Boolean(positions[b.id])) - Number(Boolean(positions[a.id])) || byAge(a, b));
+  const taken = [];
+  const firstBasket = !arranged && !pets.has(BASKET_ID) && !savedSpot(BASKET_ID);
   for (const s of visible) {
     // the user picked another animal for this LLM: swap the pet in place, same spot
     const old = pets.get(s.id);
     if (old && s.id !== BASKET_ID && old.animal !== s.animal) {
       if (drag?.p === old) drag = null;
+      motions.delete(old);
       old.win.destroy();
       pets.delete(s.id);
     }
-    const pet = pets.get(s.id) || createPet(s);
+    const existing = pets.get(s.id);
+    // A newly created basket reserves its exact corner before pets are placed.
+    const basket = pets.get(BASKET_ID);
+    const yieldCorner = !arranged && existing && basket && existing !== basket
+      && firstBasket && overlaps(existing.pos, basket.pos);
+    const target = targets?.[s.id] ?? ((transition || !existing || yieldCorner)
+      ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos), visible)
+      : null);
+    const pet = existing || createPet(s, target);
+    if (existing && target) {
+      placePet(pet, target, transition);
+      if (!arranged && (!savedSpot(pet.id) || yieldCorner) && !DEMO && !SHOT) savePetPlacement(pet, target);
+    }
+    taken.push(target ?? pet.pos);
     pet.session = s;
     send(pet);
   }
+  appliedArrangeMode = arranged;
   const count = (state) => list.filter((s) => s.state === state).length;
   if (tray) tray.setToolTip(`Session Pet · ${count('working')}마리 작업 중 / ${count('waiting') ? `${count('waiting')}마리 기다리는 중 / ` : ''}${count('idle')}마리 쉬는 중`);
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:update', homeState());
 }
 
 function resetPositions() {
+  const previous = positions;
   positions = {};
-  const list = [...pets.values()]; list.forEach((p) => { p.pos = { x: -9999, y: -9999 }; });
-  list.forEach((p) => {
-    p.pos = freeSpot();
-    layout(p);
-    positions[p.id] = { ...p.pos, animal: p.animal, palette: p.palette };
-  });
-  save(posFile(), positions);
+  const taken = [];
+  const sessions = lastAll.length ? lastAll : [...pets.values()].map((pet) => pet.session);
+  const ids = new Set([BASKET_ID, ...Object.keys(previous), ...sessions.map((s) => s.id)]);
+  for (const id of ids) {
+    const pet = pets.get(id);
+    const spot = freePlacement(id, taken);
+    taken.push(spot);
+    positions[id] = {
+      x: spot.x, y: spot.y,
+      animal: pet?.animal ?? previous[id]?.animal,
+      palette: pet?.palette ?? previous[id]?.palette,
+    };
+    if (pet && !appliedArrangeMode) placePet(pet, spot);
+  }
+  if (!DEMO && !SHOT && !save(posFile(), positions)) positions = previous;
 }
 
 function homeState(error = null) {
-  const limits = DEMO ? {} : readPlanLimits();
+  const limits = DEMO ? {} : readPlanLimits(Date.now(), {
+    includeCodex: enabled('codex'), includeOpenBot: enabled('openbot'),
+  });
   const active = activeIds();
   return {
     error,
+    settings: displaySettings(settings),
     version: app.getVersion(),
     packaged: app.isPackaged,
     openAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
+    hookPrompts: !DEMO && !SHOT && hookPromptsEnabled(),
+    hookControlsDisabled: Boolean(DEMO || SHOT),
+    hookSetupError,
     providers: PROVIDERS.map((p) => {
       const dir = p.dir(), mine = lastAll.filter((s) => s.tool === p.id), animal = animalOf(p.id);
       return {
@@ -292,6 +555,9 @@ function menuTemplate() {
     { label: '바구니 열기', enabled: pets.has(BASKET_ID), click: () => {
       const basket = pets.get(BASKET_ID);
       if (!basket) return;
+      const motion = motions.get(basket);
+      if (motion) basket.pos = motion.to;
+      motions.delete(basket);
       basket.open = true;
       layout(basket);
       basket.win.setIgnoreMouseEvents(true, { forward: true });
@@ -310,9 +576,15 @@ if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('io.gi
 
 function restoreSettings() {
   const saved = load(cfgFile(), {});
-  settings = Object.assign(settings, saved);
+  settings = Object.assign(settings, saved, displaySettings(saved));
+  appliedSettings = displaySettings(settings);
   settings.providers = settings.providers || {};
   settings.animals = settings.animals && typeof settings.animals === 'object' ? settings.animals : {};
+  if (!DEMO && !SHOT && Object.keys(HOOK_PROVIDERS).some((id) => hookEnabled(id))) {
+    try { updateHookScript(); } catch {
+      hookSetupError = '기존 훅을 업데이트하지 못했어요. 짧은 요청 내용이 계속 저장될 수 있으니 연결을 끄고 앱의 쓰기 권한을 확인해 주세요.';
+    }
+  }
   // older settings could give two LLMs the same animal: keep the latest pick, move the other one
   const settled = settleAnimals(activeIds(), settings.animals);
   if (JSON.stringify(settled) !== JSON.stringify(settings.animals)) { settings.animals = settled; save(cfgFile(), settings); }
@@ -322,6 +594,9 @@ function restoreSettings() {
     save(cfgFile(), settings);
   }
   positions = load(posFile(), {});
+  startupSkins = new Map(Object.entries(positions));
+  arrangedPositions = load(rowFile(), {});
+  if (!DEMO && !SHOT && Object.keys(DISPLAY_DEFAULTS).some((key) => saved[key] !== settings[key])) save(cfgFile(), settings);
   const homeRequested = process.argv.includes('--home');
   return DEMO ? homeRequested : !SHOT && (!saved.homeSeen || homeRequested);
 }
@@ -336,6 +611,15 @@ function prepareTray() {
 function connectMessages() {
   const update = createHomeSettings({
     settings, providerIds, activeIds, hookProviders: HOOK_PROVIDERS, demo: DEMO, configureHook,
+    setHookPrompts: (value) => {
+      if (SHOT) throw new Error('Hook settings are disabled in screenshot mode');
+      if (hookSetupError) { updateHookScript(); hookSetupError = null; }
+      setHookPrompts(value);
+    },
+    clearHookLogs: () => {
+      if (SHOT) throw new Error('Hook settings are disabled in screenshot mode');
+      cleanHookLogs({ clear: true });
+    },
     saveSettings: (next) => save(cfgFile(), next),
     refresh: tick,
     setOpenAtLogin: (openAtLogin) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin }); },
@@ -349,12 +633,105 @@ function connectMessages() {
   registerPetMessages(ipcMain, {
     petOf, layout,
     getDrag: () => drag,
-    setDrag: (value) => { drag = value; },
+    setDrag: (value) => {
+      drag = value;
+      if (value) motions.delete(value.p);
+    },
     cursorPosition: () => screen.getCursorScreenPoint(),
-    savePlacement: (pet) => { if (!DEMO && !SHOT) savePetPlacement(pet); },
+    savePlacement: (pet) => {
+      if (!appliedArrangeMode && !DEMO && !SHOT) savePetPlacement(pet);
+    },
+    // Shift-drag: the pets on the dragged pet's display move as one; arranged rows keep the normal drag.
+    startGroup: (held) => {
+      if (appliedArrangeMode || settings.arrangeMode) return null;
+      const { width, height } = cat();
+      const items = [...pets.values()].filter((pet) => pet.ready).map((pet) => {
+        const pos = motions.get(pet)?.to ?? pet.pos;
+        const display = screen.getDisplayNearestPoint({ x: Math.round(pos.x + width / 2), y: Math.round(pos.y + height / 2) });
+        return { id: pet.id, pos: { ...pos }, displayId: display.id, area: display.workArea };
+      });
+      const members = pickMembers(held.id, items);
+      if (members.length < 2) return null;
+      const group = members.map(({ id }) => pets.get(id));
+      const startDisplayId = items.find((item) => item.id === held.id).displayId;
+      // The display the group may stand on right now: the one under the dragged pet, if the whole group fits there.
+      let stand = items.find((item) => item.id === held.id).area;
+      // Only the chosen windows stop their animation; their window follows the final spot right away.
+      for (const pet of group) {
+        const motion = motions.get(pet);
+        if (!motion) continue;
+        motions.delete(pet);
+        pet.pos = motion.to;
+        layout(pet);
+      }
+      // A pet that leaves during the drag (rests in the basket, session ends) or is replaced by a new window drops out of the group.
+      const alive = () => group.filter((pet) => pets.get(pet.id) === pet && !pet.win.isDestroyed());
+      let closed = false;
+      return {
+        get pets() { return alive(); },
+        startDisplayId,
+        move: (dx, dy) => {
+          const live = alive();
+          if (!closed) {
+            closed = true;
+            // Other pets' open bubbles would drag a big window around.
+            for (const pet of live) if (pet !== held && pet.open) { pet.open = false; pet.win.setIgnoreMouseEvents(false); }
+          }
+          const byId = new Map(live.map((pet) => [pet.id, pet]));
+          // The display under the dragged pet decides where the group may stand, so a drag can carry everyone to the next display
+          // and the whole group stops at that display's edge. Edge limits use only the members still alive.
+          const start = members[0];
+          const { width, height } = cat();
+          const liveMembers = members.filter(({ id }) => byId.has(id));
+          const under = screen.getDisplayNearestPoint({ x: Math.round(start.x + dx + width / 2), y: Math.round(start.y + dy + height / 2) }).workArea;
+          // A display the group does not fit on cannot take it: the group keeps to the last display that could.
+          if (fitsArea(liveMembers, under, settings.petScale)) stand = under;
+          return moveGroup(liveMembers, dx, dy, stand, settings.petScale)
+            .map((next) => ({ ...next, pet: byId.get(next.id) }));
+        },
+      };
+    },
+    savePlacements: (list, startDisplayId) => {
+      if (appliedArrangeMode) return;
+      // Dropped on another display: the pets now live there (like F8), so rows, new pets and the basket do not go back.
+      const { width, height } = cat();
+      const target = list[0] && screen.getDisplayNearestPoint({ x: Math.round(list[0].pos.x + width / 2), y: Math.round(list[0].pos.y + height / 2) });
+      if (target && target.id !== startDisplayId) {
+        settings.referenceDisplay = referenceOf(target);
+        if (!DEMO && !SHOT) save(cfgFile(), settings);
+      }
+      if (DEMO || SHOT) return;
+      for (const pet of list) savePetPlacement(pet, pet.pos, false);
+      save(posFile(), positions);
+    },
+    finishDrag: () => { if (appliedArrangeMode || settings.arrangeMode) tick(); },
+    stopMoving: (pet) => {
+      const motion = motions.get(pet);
+      if (motion) pet.pos = motion.to;
+      motions.delete(pet);
+    },
     showMenu: (pet) => Menu.buildFromTemplate(menuTemplate()).popup(pet ? { window: pet.win } : {}),
   });
-  screen.on('display-metrics-changed', () => pets.forEach((pet) => layout(pet)));
+  const reflow = () => {
+    displayTimer ??= setTimeout(() => {
+      displayTimer = undefined;
+      for (const [pet, { to }] of motions) pet.pos = to;
+      motions.clear();
+      // Shutdown of an external display can interrupt its mouse capture.
+      drag = null;
+      if (appliedArrangeMode) tick();
+      else {
+        for (const pet of pets.values()) {
+          // A display that came back brings the pet home: the saved spot wins while it lies on a connected display.
+          // While its display is missing the pet only stands on a temporary spot; nothing is saved here.
+          const spot = savedSpot(pet.id);
+          if (spot && sameSpot(clampCat(spot), spot)) pet.pos = { x: spot.x, y: spot.y };
+          layout(pet);
+        }
+      }
+    }, 75);
+  };
+  for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, reflow);
 }
 
 // A second launch asks the existing app to open Home.
@@ -363,7 +740,7 @@ if (SHOT || app.requestSingleInstanceLock()) {
     app, restore: restoreSettings, connect: connectMessages, prepareTray, refresh: tick,
     openHome: (initialHome) => {
       openHome();
-      if (initialHome && !DEMO) {
+      if (initialHome && !DEMO && !SHOT) {
         settings.homeSeen = true;
         save(cfgFile(), settings);
       }

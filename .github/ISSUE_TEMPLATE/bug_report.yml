@@ -1,0 +1,57 @@
+name: 버그 제보
+description: 앱이 생각한 대로 움직이지 않을 때 알려 주세요.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        공개 저장소예요. 사용자 이름이 든 경로, 개인 설정 값, 로그 원문은 빼 주세요.
+        원인은 몰라도 괜찮아요. 본 그대로 적어 주세요.
+  - type: input
+    id: version
+    attributes:
+      label: 버전
+      description: 홈 창에 보이는 버전이나 받은 설치 파일 이름을 적어 주세요. 둘 다 모르면 "모름"이라고 적어 주세요.
+      placeholder: 예) 0.1.0-beta.3
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 운영체제
+      options:
+        - Windows
+        - Mac
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 해 본 순서
+      description: 무엇을 어떤 순서로 했는지 적어 주세요.
+      placeholder: |
+        1. 펫을 눌렀어요
+        2. F8을 눌렀어요
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+      description: 이렇게 될 거라고 생각했어요.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 동작
+      description: 실제로는 이렇게 됐어요.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: 캡처 (선택)
+      description: 화면 캡처를 끌어다 놓아 주세요. 올리기 전에 개인 정보가 보이지 않는지 확인해 주세요.
+    validations:
+      required: false

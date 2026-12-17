@@ -1,0 +1,38 @@
+const DISPLAY_DEFAULTS = Object.freeze({
+  bubbleOpacity: 88,
+  textSize: 'normal',
+  alwaysOnTop: true,
+  displayHours: 3,
+  arrangeMode: false,
+  petScale: 100,
+});
+
+const validators = {
+  bubbleOpacity: (value) => Number.isInteger(value) && value >= 40 && value <= 100,
+  textSize: (value) => ['small', 'normal', 'large'].includes(value),
+  alwaysOnTop: (value) => typeof value === 'boolean',
+  displayHours: (value) => value === 1 || value === 3,
+  arrangeMode: (value) => typeof value === 'boolean',
+  // pet and emoji size in percent: 75 to 200 in steps of 25
+  petScale: (value) => Number.isInteger(value) && value >= 75 && value <= 200 && value % 25 === 0,
+};
+
+function validDisplaySetting(key, value) {
+  return Object.hasOwn(validators, key) && validators[key](value);
+}
+
+function displaySettings(saved) {
+  return Object.fromEntries(Object.entries(DISPLAY_DEFAULTS).map(([key, fallback]) => [
+    key, validDisplaySetting(key, saved[key]) ? saved[key] : fallback,
+  ]));
+}
+
+// The display the pets live on after F8. It is saved in settings.json but is not a display setting:
+// it is not in DISPLAY_DEFAULTS, so "reset settings" leaves it alone.
+function validReferenceDisplay(value) {
+  return Boolean(value) && typeof value === 'object' && Number.isInteger(value.id)
+    && ['x', 'y', 'width', 'height'].every((key) => Number.isInteger(value[key]))
+    && value.width > 0 && value.height > 0;
+}
+
+module.exports = { DISPLAY_DEFAULTS, displaySettings, validDisplaySetting, validReferenceDisplay };

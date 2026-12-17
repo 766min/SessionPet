@@ -8,6 +8,24 @@
   let s = null, L = null, open = false, selected = null;
   if (isBasket) catEl.classList.add('basket');
 
+  // ---------- settings from the main process: bubble opacity and text size ----------
+  // Only two CSS variables change. Nothing is rebuilt, so dragging the slider on the home screen never makes the bubble flicker.
+  const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
+  let textSize = 'normal';
+  function applySettings(v) {
+    if (!v) return;
+    const root = document.documentElement.style;
+    if (Number.isFinite(v.bubbleOpacity)) root.setProperty('--bubble-a', String(Math.min(100, Math.max(40, v.bubbleOpacity)) / 100));
+    if (Number.isFinite(v.petScale)) root.setProperty('--ps', String(Math.min(200, Math.max(75, v.petScale)) / 100));
+    if (TEXT_SCALE[v.textSize] && v.textSize !== textSize) {
+      textSize = v.textSize;
+      root.setProperty('--ts', String(TEXT_SCALE[textSize]));
+      lastBody = null; // cells change size: draw again and check again what is cut off
+      if (open && L && L.open) render();
+    }
+  }
+  if (pet.onSettings) pet.onSettings(applySettings);
+
   // ---------- layout from the main process ----------
   pet.onLayout((l) => {
     L = l;
@@ -55,7 +73,7 @@
     if (e.button !== 0 || down) return;
     down = { x: e.screenX, y: e.screenY, pointerId: e.pointerId }; moved = false;
     catEl.setPointerCapture(e.pointerId);
-    pet.dragStart({ x: e.clientX, y: e.clientY, cursor: true });
+    pet.dragStart({ x: e.clientX, y: e.clientY, cursor: true, shift: e.shiftKey });
     syncHit();
   });
   catEl.addEventListener('pointermove', (e) => {
@@ -94,6 +112,7 @@
     if (!back && !item) return;
     const previous = selected;
     selected = back ? null : item.dataset.restingId;
+    expanded.clear();
     render();
     const buttons = [...$('body').querySelectorAll('button')];
     (buttons.find((button) => button.dataset.restingId === previous) || buttons[0])?.focus();
@@ -103,9 +122,48 @@
 
   function setOpen(v) {
     open = v;
+    if (!v) expanded.clear();
     overBubble = false;
     catEl.setAttribute('aria-expanded', String(v));
     pet.setOpen(v);
+  }
+
+  // ---------- clipped text: the small button under it opens the whole text ----------
+  const expanded = new Set();   // 'title' | 'now' | 'task' | 'foot'
+  let lastBody = null;          // html last drawn into the body: same html means nothing to redo (keeps focus and scroll)
+  const cut = (el) => el && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+  function toggleExpand(key) {
+    if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
+    lastBody = null;
+    render();
+    const again = document.querySelector(`[data-x="${key}"]`);
+    if (again) again.focus();
+  }
+  $('xtitle').addEventListener('click', () => toggleExpand('title'));
+  $('body').addEventListener('click', (e) => { const b = e.target.closest('[data-x]'); if (b) toggleExpand(b.dataset.x); });
+  function addExpander(key, cell, clipped) {
+    if (!cell || !(expanded.has(key) || clipped)) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'xbtn'; b.dataset.x = key;
+    b.setAttribute('aria-expanded', String(expanded.has(key)));
+    b.textContent = expanded.has(key) ? '접기' : '전체 보기';
+    cell.after(b);
+  }
+  function markCut() {
+    const body = $('body');
+    const now = body.querySelector('.now');
+    addExpander('now', body.querySelector('.hist'), expanded.has('now') || cut(now) || [...body.querySelectorAll('.hist li span:last-child')].some(cut));
+    addExpander('task', body.querySelector('.task'), cut(body.querySelector('.task')));
+    addExpander('foot', body.querySelector('.foot'), [...body.querySelectorAll('.foot span')].some(cut));
+  }
+  function markTitleCut() {
+    const t = $('title'), b = $('xtitle');
+    t.classList.toggle('open', expanded.has('title'));
+    const show = expanded.has('title') || cut(t);
+    b.hidden = !show;
+    b.setAttribute('aria-expanded', String(expanded.has('title')));
+    b.textContent = expanded.has('title') ? '▴' : '▾';
+    b.title = b.ariaLabel = expanded.has('title') ? '제목 줄이기' : '제목 전체 보기';
   }
 
   // ---------- data ----------
@@ -181,9 +239,10 @@
   const histHTML = (items, tipFirst = false) => {
     const rows = items.slice(0, HIST_ROWS).map(([icon, text]) => `<li title="${esc(text)}"><span>${icon}</span><span>${esc(text)}</span></li>`);
     while (rows.length < HIST_ROWS) rows.push('<li></li>') // blank padding keeps the height; a dash is only for a wholly empty cell
-    return `<ul class="hist">${rows.join('')}</ul>`;
+    return `<ul class="hist${openCls('now')}">${rows.join('')}</ul>`;
   };
 
+  const openCls = (key) => (expanded.has(key) ? ' open' : '');
   function progressHTML(s) {
     const p = s.progress;
     if (!p || !p.total) return `<span class="lbl">TODO</span><div class="pg none">${NONE}</div>`;
@@ -208,7 +267,7 @@
       parts.push(`<span class="tok" title="${esc(tip)}">🪙 ${compactTokens(fresh)} 토큰</span>`);
     }
     if (folder) parts.push(`<span class="dir" title="${esc(folder)}">📁 ${esc(folderName(folder))}</span>`);
-    return `<div class="foot">${parts.join('') || `<span class="none">${NONE}</span>`}</div>`;
+    return `<div class="foot${openCls('foot')}">${parts.join('') || `<span class="none">${NONE}</span>`}</div>`;
   }
 
   function render() {
@@ -223,17 +282,26 @@
     $('meta').textContent = `${s.resting.length}개 세션`;
     const list = s.resting.map((item) =>
       `<button type="button" class="resting-item" data-resting-id="${esc(item.id)}">${window.Skins.ANIMALS[item.animal]?.emoji || ''} ${esc(item.title)} <small>${esc(item.toolName)} · ${ago(Date.now() - item.since)} 전</small></button>`).join('');
-    updateBody(list);
+    setBody(list);
+    markTitleCut();
   }
 
-  function updateBody(html) {
+  // redraw only when the html changed: a second-by-second redraw would drop the keyboard focus and the scroll spot
+  function setBody(html) {
     const body = $('body');
-    if (body.innerHTML === html) return;
-    const focused = body.contains(document.activeElement) ? document.activeElement : null;
-    const id = focused?.dataset.restingId;
+    if (html === lastBody) return;
+    const f = body.contains(document.activeElement) ? document.activeElement : null;
+    const keep = f && { id: f.dataset.restingId, back: f.hasAttribute('data-basket-back'), x: f.dataset.x };
+    const top = body.scrollTop;
     body.innerHTML = html;
-    if (focused?.hasAttribute('data-basket-back')) body.querySelector('[data-basket-back]')?.focus();
-    if (id) [...body.querySelectorAll('button')].find((button) => button.dataset.restingId === id)?.focus();
+    lastBody = html;
+    body.querySelectorAll('.bar i').forEach((i) => { i.style.width = i.dataset.pct + '%'; });
+    markCut();
+    body.scrollTop = top;
+    if (keep) {
+      const buttons = [...body.querySelectorAll('button')];
+      (buttons.find((b) => (keep.id && b.dataset.restingId === keep.id) || (keep.back && b.hasAttribute('data-basket-back')) || (keep.x && b.dataset.x === keep.x)))?.focus({ preventScroll: true });
+    }
   }
 
   function renderSession(s, back = '') {
@@ -257,7 +325,7 @@
     // "THINKING - Reviewing results": the kind label leads, the step sentence follows
     const kindTag = (t) => (kindEn(t.kind) ? `<span class="k">${esc(kindEn(t.kind))}</span><span class="dash">-</span>` : '');
     let nowRow;
-    const nowCell = (cls, inner, tip) => `<div class="now ${cls}" title="${esc(tip)}">${inner}</div>`;
+    const nowCell = (cls, inner, tip) => `<div class="now ${cls}${openCls('now')}" title="${esc(tip)}">${inner}</div>`;
     if (waiting) {
       const reason = WAIT_REASON[s.waitingFor] || '내 답이나 허락을 기다려요';
       const text = s.note || reason;
@@ -271,10 +339,9 @@
     }
     const html =
       `<div class="rows">${nowRow}${progressHTML(s)}<span class="sep"></span>` +
-      `<span class="lbl">TASK</span><p class="task" title="${esc(s.prompt || '')}">${esc(s.prompt || NONE)}</p></div>` + footHTML(s);
-    if (isBasket) updateBody(back + html);
-    else $('body').innerHTML = html;
-    $('body').querySelectorAll('.bar i').forEach((i) => { i.style.width = i.dataset.pct + '%'; });
+      `<span class="lbl">TASK</span><div><p class="task${openCls('task')}" title="${esc(s.prompt || '')}">${esc(s.prompt || NONE)}</p></div></div>` + footHTML(s);
+    setBody(back + html);
+    markTitleCut();
   }
   setInterval(() => { if (open && L && L.open) render(); }, 1000);
 })();

@@ -105,7 +105,8 @@ function readProgress(plan) {
     current: current ? short(current.step || current.text, 50) : null };
 }
 
-function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA && path.join(process.env.APPDATA, 'OpenBot', 'openbot.db')) {
+function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA && path.join(process.env.APPDATA, 'OpenBot', 'openbot.db'),
+  { now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
   if (!file) return [];
   let db;
   try {
@@ -121,8 +122,7 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
     try { sessionRows = db.prepare(sessions(delegatedTurns)); }
     catch { sessionRows = db.prepare(sessions('SELECT NULL AS turnId WHERE 0')); }
     const providers = new Map(providerSessions.map((s) => [s.id.replace(/^codex:/, ''), s]));
-    const now = Date.now();
-    const rows = sessionRows.all(new Date(now - RECENT_HISTORY_MS).toISOString()).flatMap((row) => {
+    const rows = sessionRows.all(new Date(now - historyMs).toISOString()).flatMap((row) => {
       const channel = channelOf?.get(row.turnId) || threadChannel?.get(row.id) || null;
       if (row.delegated && !channel) return [];
       if (row.hidden && !channel) return [];
@@ -145,7 +145,7 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
         tokens: tokens?.input != null ? { ...tokens, costUsd: tokens.costUsd ?? null, model: row.model } : null,
         agent: row.agent, channel, delegated: row.delegated,
       }];
-    }).filter((s) => isRecentSession(s, now));
+    }).filter((s) => isRecentSession(s, now, historyMs));
     const out = [];
     const channels = new Map();
     for (const s of rows) {

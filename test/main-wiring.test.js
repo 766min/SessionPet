@@ -9,36 +9,88 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions, workAreaHeight = 800) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}) {
+  const files = new Map(Object.entries({ 'positions.json': savedPositions, ...initialFiles }));
+  const ipc = new EventEmitter();
+  const clock = { now: Date.now() };
+  const timers = [];
+  const flush = () => {
+    while (timers.length) {
+      clock.now += 16;
+      timers.shift()();
+    }
+  };
   const filename = require.resolve('../src/main/main.js');
   const requireMain = createRequire(filename);
   const display = { workArea: { x: 0, y: 0, width: 1280, height: workAreaHeight } };
   const electron = {
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.' },
-    screen: { getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display },
+    app: { requestSingleInstanceLock: () => false, quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test' },
+    ipcMain: Object.assign(ipc, { handle() {} }),
+    screen: Object.assign(new EventEmitter(), {
+      getPrimaryDisplay: () => display, getDisplayNearestPoint: () => display,
+    }),
     BrowserWindow: class {
       webContents = Object.assign(new EventEmitter(), { send() {} });
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
       setBounds() {}
+      setPosition() {}
+      setIgnoreMouseEvents() {}
+      showInactive() {}
       loadFile() {}
       isDestroyed() { return false; }
       destroy() {}
     },
   };
-  return runInNewContext(readFileSync(filename, 'utf8') + `
+  const main = runInNewContext(readFileSync(filename, 'utf8') + `
+    restoreSettings();
     settings.animals.openbot = animal;
-    positions = savedPositions;
-    ({ refreshPets, resetPositions, pets });
+    connectMessages();
+    ({ refreshPets, resetPositions, pets, settings, homeState });
   `, {
-    animal, savedPositions, __dirname: dirname(filename), process: { argv: [] },
+    animal, Date: class extends Date { static now() { return clock.now; } },
+    setTimeout: (fn) => timers.push(fn), __dirname: dirname(filename), process: { argv: [], env: {} },
     require: (id) => {
+      if (id === 'node:perf_hooks') return { performance: { now: () => clock.now } };
       if (id === 'electron') return electron;
-      if (id === 'fs') return { writeFileSync() {}, renameSync() {} };
+      if (id === 'fs') return {
+        writeFileSync: (name, json) => files.set(name, JSON.parse(json)),
+        renameSync: (source, dest) => { files.set(dest, files.get(source)); files.delete(source); },
+        readFileSync: (name) => JSON.stringify(files.get(name)),
+        existsSync: () => true,
+      };
+      if (id === '../providers') return {
+        readDesktopSessions: () => main.sessions ?? [],
+        readPlanLimits: (_now, { includeCodex }) => ({ codex: includeCodex ? { plan: 'test' } : null }),
+      };
+      if (id === '../providers/hooks/reader') return { cleanHookLogs() {} };
+      if (id === '../providers/hooks/setup') return {
+        ...requireMain(id), hookEnabled: () => false, hookPromptsEnabled: () => false,
+      };
       return requireMain(id);
     },
   }, { filename });
+  return { ...main, ipc, files, display, screen: electron.screen, flush, clock, setSessions: (list) => { main.sessions = list; } };
 }
+
+test('refresh removes disabled pets and Home drops cached session counts and usage', () => {
+  const { refreshPets, pets, settings, homeState } = loadPetRefresh('cat', {});
+  const session = { id: 'direct', tool: 'codex', state: 'working', since: Date.now() };
+  const staleReader = ({ enabled }) => {
+    assert.equal(enabled('codex'), settings.providers.codex !== false);
+    return [session];
+  };
+  const codex = () => homeState().providers.find((provider) => provider.id === 'codex');
+  refreshPets(staleReader);
+  assert.equal(pets.has(session.id), true);
+  assert.equal(codex().sessions, 1);
+  assert.equal(codex().limits.plan, 'test');
+  settings.providers.codex = false;
+  refreshPets(staleReader);
+  assert.equal(pets.has(session.id), false);
+  assert.equal(codex().sessions, 0);
+  assert.equal(codex().limits, null);
+});
 
 for (const [animal, first, second, third] of [
   ['chick', 'yellow', 'shell', 'fluffy'],
@@ -74,6 +126,84 @@ for (const [animal, first, second, third] of [
     assert.equal(pets.get(b.id).palette, second);
   });
 }
+
+test('a lone rabbit restores its saved spot skin on startup', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    rabbit: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+  });
+  refreshPets(() => []);
+  refreshPets(() => [{ id: 'rabbit', tool: 'openbot', state: 'working', since: clock.now }]);
+  assert.equal(pets.get('rabbit').palette, 'spot');
+});
+
+test('startup reserves saved rabbit skins oldest first before filling free skins', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    older: { x: 400, y: 650, animal: 'rabbit', palette: 'spot' },
+    newer: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+    savedWhite: { x: 600, y: 650, animal: 'rabbit', palette: 'white' },
+  });
+  const sessions = ['newer', 'older', 'savedWhite'].map((id, index) => ({
+    id, tool: 'openbot', state: 'working', since: clock.now,
+    startedAt: clock.now - 1000 * index,
+  }));
+  refreshPets(() => sessions);
+  assert.equal(pets.get('older').palette, 'spot');
+  assert.equal(pets.get('newer').palette, 'cream');
+  assert.equal(pets.get('savedWhite').palette, 'white');
+});
+
+test('startup uses the first free rabbit skins for missing or incompatible saved skins', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    invalid: { x: 500, y: 650, animal: 'rabbit', palette: 'obsolete' },
+    otherAnimal: { x: 600, y: 650, animal: 'cat', palette: 'spot' },
+  });
+  const ids = ['missing', 'invalid', 'otherAnimal'];
+  refreshPets(() => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: clock.now })));
+  assert.deepEqual(ids.map((id) => pets.get(id).palette), ['white', 'cream', 'strawberry']);
+});
+
+test('a white rabbit entering the basket frees white while the cream rabbit keeps cream', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {});
+  const rabbit = (id) => ({ id, tool: 'openbot', state: 'working', since: clock.now });
+  const white = rabbit('white');
+  const cream = rabbit('cream');
+  const resting = { ...white, state: 'idle', since: clock.now - 30 * 60_000 };
+  refreshPets(() => [white, cream]);
+  assert.equal(pets.get('white').palette, 'white');
+  refreshPets(() => [resting, cream]);
+  assert.equal(pets.has('white'), false);
+  assert.equal(pets.get('cream').palette, 'cream');
+  refreshPets(() => [resting, cream, rabbit('new')]);
+  assert.equal(pets.get('cream').palette, 'cream');
+  assert.equal(pets.get('new').palette, 'white');
+});
+
+test('a rabbit returning from the startup basket takes the first free skin', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    rabbit: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+  });
+  const rabbit = { id: 'rabbit', tool: 'openbot', state: 'working', since: clock.now };
+  refreshPets(() => [{ ...rabbit, state: 'idle', since: clock.now - 30 * 60_000 }]);
+  assert.equal(pets.get('resting-basket').session.resting[0].palette, 'spot');
+  refreshPets(() => [rabbit]);
+  assert.equal(pets.get('rabbit').palette, 'white');
+});
+
+test('a saved rabbit restores its startup skin when its provider is read later', () => {
+  const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
+    rabbit: { x: 500, y: 650, animal: 'rabbit', palette: 'spot' },
+  });
+  const first = { id: 'first', tool: 'claude-code', state: 'working', since: clock.now };
+  const rabbit = { id: 'rabbit', tool: 'openbot', state: 'working', since: clock.now };
+  refreshPets(() => [first]);
+  refreshPets(() => [first, rabbit]);
+  assert.equal(pets.get('rabbit').palette, 'spot');
+
+  refreshPets(() => [first, { ...rabbit, state: 'idle', since: clock.now - 30 * 60_000 }]);
+  assert.equal(pets.has('rabbit'), false);
+  refreshPets(() => [first, rabbit]);
+  assert.equal(pets.get('rabbit').palette, 'white');
+});
 
 test('a gray hamster keeps its basket preview after a position reset and another refresh', () => {
   const now = Date.now();
@@ -224,4 +354,428 @@ test('layout opens upward when there is more room above and keeps the pet in pla
     assert.equal(openBounds.x + layout.catLeft, closedBounds.x);
     assert.equal(openBounds.y + layout.catTop, closedBounds.y);
   }
+});
+
+
+test('one display hour is shared by collection, free placement, the basket and Home', () => {
+  const main = loadPetRefresh('chick', {});
+  const { clock, settings, refreshPets, pets, homeState } = main;
+  const sessions = [59, 61].map((minutes) => ({
+    id: String(minutes), state: 'idle', since: clock.now - minutes * 60_000, tool: 'openbot',
+  }));
+  const reader = ({ now, historyMs }) => {
+    assert.equal(now, clock.now);
+    assert.equal(historyMs, settings.displayHours * 3_600_000);
+    return sessions;
+  };
+  const view = () => [
+    Array.from(pets.get('resting-basket').session.resting, (s) => s.id),
+    homeState().providers.find((provider) => provider.id === 'openbot').sessions,
+  ];
+  refreshPets(reader);
+  assert.deepEqual(view(), [['59', '61'], 2]);
+  settings.displayHours = 1;
+  refreshPets(reader);
+  assert.deepEqual(view(), [['59'], 1]);
+});
+
+test('arranged positions reopen separately and row changes close bubbles without recreating pets', () => {
+  const free = { cat: { x: 200, y: 300 }, 'resting-basket': { x: 350, y: 400 } };
+  const main = loadPetRefresh('chick', free);
+  const { clock, settings, refreshPets, pets, ipc, files, flush } = main;
+  const basketId = 'resting-basket';
+  const date = clock.now;
+  const session = (id, state, minutes) => ({ id, state, tool: 'openbot', since: date - minutes * 60_000 });
+  const cat = session('cat', 'working', 1);
+  const idle = session('idle', 'idle', 30);
+  const waiting = session('waiting', 'waiting', 5);
+  const moreRecent = session('new-waiting', 'waiting', 0);
+  let list = [cat, idle, waiting];
+  main.setSessions(list);
+  const read = () => list;
+  refreshPets(read);
+  const current = pets.get('cat');
+  const basket = pets.get(basketId);
+  current.win.webContents.emit('did-finish-load');
+  basket.win.webContents.emit('did-finish-load');
+  const coords = (pet) => [pet.pos.x, pet.pos.y];
+  const workingFree = coords(current);
+  const basketFree = coords(basket);
+  const freeSnapshot = JSON.stringify(files.get('positions.json'));
+  assert.deepEqual(basketFree, [350, 400]);
+  const from = [];
+  current.win.setBounds = ({ x, y }) => from.push([x, y]);
+  current.open = true;
+  settings.arrangeMode = true;
+  refreshPets(read);
+  assert.equal(current.open, false);
+  flush();
+  assert.ok(from.length > 1);
+  assert.deepEqual(from.at(-1), coords(current));
+  assert.equal(pets.get('cat'), current);
+  assert.deepEqual(coords(basket), [1216, 724]);
+  assert.deepEqual(coords(pets.get('waiting')), [1152, 724]);
+  assert.deepEqual(coords(current), [1088, 724]);
+
+  current.open = true;
+  list = [...list, moreRecent];
+  main.setSessions(list);
+  refreshPets(read);
+  assert.equal(current.open, false);
+  flush();
+  assert.deepEqual(coords(current), [1024, 724]);
+  // An unchanged row leaves open bubbles and the running renderer alone.
+  current.open = true;
+  refreshPets(read);
+  assert.equal(current.open, true);
+
+  for (const pet of [current, basket]) {
+    const original = coords(pet);
+    const event = { sender: { id: pet.id } };
+    pet.win.webContents.id = pet.id;
+    ipc.emit('drag-start', event, { x: 0, y: 0 });
+    ipc.emit('drag-move', event, { x: -100, y: -150 });
+    assert.notDeepEqual(coords(pet), original);
+    ipc.emit('drag-end', event, true);
+    flush();
+    assert.deepEqual(coords(pet), original);
+  }
+  assert.equal(JSON.stringify(files.get('positions.json')), freeSnapshot);
+  const reopened = loadPetRefresh('chick', files.get('positions.json'), 800, {
+    'arranged-positions.json': files.get('arranged-positions.json'),
+    'settings.json': { arrangeMode: true },
+  });
+  reopened.refreshPets(read);
+  assert.deepEqual(coords(reopened.pets.get('cat')), coords(current));
+  for (let i = 0; i < 2; i++) {
+    settings.arrangeMode = false;
+    refreshPets(read);
+    flush();
+    assert.deepEqual(coords(current), workingFree);
+    assert.deepEqual(coords(basket), basketFree);
+    settings.arrangeMode = true;
+    refreshPets(read);
+    flush();
+  }
+  reopened.settings.arrangeMode = false;
+  reopened.refreshPets(read);
+  assert.deepEqual(coords(reopened.pets.get('cat')), workingFree);
+
+  main.display.workArea = { x: 50, y: 20, width: 640, height: 480 };
+  main.screen.emit('display-removed');
+  flush();
+  assert.deepEqual(coords(basket), [626, 424]);
+  assert.equal(current.pos.y, basket.pos.y);
+  assert.ok(current.pos.x >= 50 && current.pos.x < basket.pos.x);
+});
+
+test('old settings gain missing defaults and reset only changes display settings', () => {
+  const olderSettings = { homeSeen: true, animals: { claude: 'cat' }, providers: { codex: false }, bubbleOpacity: 40 };
+  const oldPositions = { 'resting-basket': { x: 412, y: 187 } };
+  const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
+  assert.deepEqual({ ...homeState().settings }, {
+    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100,
+  });
+  assert.equal(files.get('settings.json').homeSeen, true);
+  const saved = [];
+  const update = createHomeSettings({
+    settings, saveSettings: (data) => { saved.push(data); return true; },
+    setOpenAtLogin: () => assert.fail('reset cannot write the startup registration'),
+    refresh() {},
+  });
+  assert.ok(update('bubbleOpacity', 39));
+  assert.ok(update('displayHours', '1'));
+  assert.ok(update('textSize', 'giant'));
+  assert.ok(update('arrangeMode', 1));
+  assert.ok(update('alwaysOnTop', 'false'));
+  update('resetSettings', false);
+  assert.equal(saved.length, 0);
+  update('displayHours', 1);
+  update('arrangeMode', true);
+  update('resetSettings', true);
+  assert.equal(saved.length, 3);
+  assert.equal(settings.bubbleOpacity, 88);
+  assert.equal(settings.displayHours, 3);
+  assert.equal(settings.arrangeMode, false);
+  assert.deepEqual({ ...saved.at(-1).providers }, olderSettings.providers);
+  assert.equal(saved.at(-1).animals.claude, 'cat');
+  assert.deepEqual(files.get('positions.json'), oldPositions);
+});
+
+
+test('an arranged pet stays on screen during a drag when a waiting session takes priority', () => {
+  const main = loadPetRefresh('chick', {}, 800, { 'settings.json': { arrangeMode: true } });
+  main.display.workArea.width = 128;
+  const session = (id, state) => ({ id, state, since: main.clock.now, tool: 'openbot' });
+  const working = session('working', 'working');
+  const waiting = session('waiting', 'waiting');
+  main.refreshPets(() => [working]);
+  const pet = main.pets.get(working.id);
+  pet.win.webContents.id = 'working';
+  const event = { sender: { id: 'working' } };
+  main.ipc.emit('drag-start', event, { x: 0, y: 0 });
+  main.ipc.emit('drag-move', event, { x: 30, y: -100 });
+  main.setSessions([working, waiting]);
+  main.refreshPets(() => [working, waiting]);
+  assert.equal(main.pets.get(working.id), pet);
+  assert.ok(!main.pets.has(waiting.id));
+  main.ipc.emit('drag-end', event, true);
+  assert.ok(!main.pets.has(working.id));
+  assert.ok(main.pets.has(waiting.id));
+});
+
+for (const arrangeMode of [false, true]) {
+  test(`a saved overlap with the basket survives ${arrangeMode ? 'turning off arrangement' : 'free-mode startup'}`, () => {
+    // QA's screen coordinates converted to Electron coordinates at 150% scaling.
+    const free = { pet: { x: 368, y: 613 }, 'resting-basket': { x: 345, y: 568 } };
+    const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode } });
+    const list = [
+      { id: 'pet', state: 'working', since: main.clock.now, tool: 'openbot' },
+      { id: 'resting', state: 'idle', since: main.clock.now - 30 * 60_000, tool: 'openbot' },
+    ];
+    const refresh = () => main.refreshPets(() => list);
+    refresh();
+    if (arrangeMode) {
+      assert.notEqual(main.pets.get('pet').pos.x, free.pet.x);
+      main.settings.arrangeMode = false;
+      refresh();
+    }
+    main.flush();
+    for (const [id, spot] of Object.entries(free)) {
+      const { x, y } = main.files.get('positions.json')[id];
+      assert.deepEqual({ x, y }, spot);
+    }
+    assert.deepEqual({ ...main.pets.get('pet').pos }, free.pet);
+    assert.deepEqual({ ...main.pets.get('resting-basket').pos }, free['resting-basket']);
+  });
+}
+
+test('restoring free placement after a display disconnect avoids overlap and preserves stored coordinates', () => {
+  const free = { one: { x: -400, y: 400 }, two: { x: -300, y: 400 }, onScreen: { x: 0, y: 400 } };
+  const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode: true } });
+  const { overlaps } = require('../src/core/pet-placement');
+  const list = Object.keys(free).map((id) => ({ id, state: 'working', since: main.clock.now, tool: 'openbot' }));
+  main.refreshPets(() => list);
+  main.settings.arrangeMode = false;
+  main.refreshPets(() => list);
+  main.flush();
+  assert.equal(overlaps(main.pets.get('one').pos, main.pets.get('two').pos), false);
+  assert.deepEqual({ ...main.pets.get('onScreen').pos }, free.onScreen);
+  assert.equal(overlaps(main.pets.get('one').pos, main.pets.get('onScreen').pos), false);
+  assert.equal(overlaps(main.pets.get('two').pos, main.pets.get('onScreen').pos), false);
+  assert.deepEqual(main.files.get('positions.json'), free);
+});
+
+// Two displays side by side; pets a and b and the basket stand on the left one, c on the right one.
+function loadShiftDrag(files = {}, rightHeight = 800) {
+  const now = Date.now();
+  const main = loadPetRefresh('chick', { a: { x: 100, y: 300 }, b: { x: 400, y: 500 }, c: { x: 1500, y: 300 }, d: { x: 1800, y: 400 } }, 800, files);
+  const left = { id: 1, workArea: { x: 0, y: 0, width: 1280, height: 800 } };
+  const right = { id: 2, workArea: { x: 1280, y: 0, width: 1280, height: rightHeight } };
+  main.screen.getDisplayNearestPoint = (point) => (point.x >= 1280 ? right : left);
+  main.screen.getAllDisplays = () => [left, right];
+  main.screen.getPrimaryDisplay = () => left;
+  const session = (id, state = 'working', minutesAgo = 0) => ({ id, tool: 'openbot', state, since: now - minutesAgo * 60_000 });
+  const list = [session('a'), session('b'), session('c'), session('d'), session('rest', 'idle', 30)];
+  main.setSessions(list);
+  main.refreshPets(() => list);
+  for (const pet of main.pets.values()) { pet.win.webContents.id = pet.id; pet.win.webContents.emit('did-finish-load'); }
+  const pos = (id) => ({ ...main.pets.get(id).pos });
+  const drag = (id, moves, shift, end = true) => {
+    const event = { sender: { id } };
+    main.ipc.emit('drag-start', event, { x: 0, y: 0, shift });
+    for (const move of moves) main.ipc.emit('drag-move', event, move);
+    if (end) main.ipc.emit('drag-end', event, true);
+  };
+  const writes = [];
+  const set = main.files.set.bind(main.files);
+  main.files.set = (key, value) => { if (key === 'positions.json') writes.push(JSON.parse(JSON.stringify(value))); return set(key, value); };
+  return { ...main, pos, drag, writes };
+}
+
+test('Shift-drag moves the pets and basket of the same display together and leaves the other display alone', () => {
+  const t = loadShiftDrag();
+  assert.ok(t.pets.has('resting-basket'));
+  const before = Object.fromEntries(['a', 'b', 'c', 'resting-basket'].map((id) => [id, t.pos(id)]));
+  t.drag('a', [{ x: -30, y: -20 }, { x: -60, y: -40 }], true);
+  for (const id of ['a', 'b', 'resting-basket']) assert.deepEqual(t.pos(id), { x: before[id].x - 60, y: before[id].y - 40 });
+  assert.deepEqual(t.pos('c'), before.c);
+});
+
+test('Shift-drag stops the whole group at the edge of the display and keeps its shape', () => {
+  const t = loadShiftDrag();
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('b', [{ x: -2000, y: 0 }], true);
+  assert.deepEqual(t.pos('a'), { x: 0, y: before.a.y });
+  assert.deepEqual(t.pos('b'), { x: before.b.x - before.a.x, y: before.b.y });
+  assert.deepEqual(t.pos('resting-basket'), { x: before.basket.x - before.a.x, y: before.basket.y });
+  assert.equal(t.pos('c').x >= 1280, true);
+});
+
+test('Shift-drag carries the whole group to the next display and keeps its shape', () => {
+  const t = loadShiftDrag();
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 600, y: 0 }, { x: 1300, y: 0 }], true);
+  for (const name of Object.keys(before)) {
+    const now = t.pos(name === 'basket' ? 'resting-basket' : name);
+    assert.equal(now.x >= 1280 && now.x + 56 <= 2560, true, name);
+    assert.equal(now.x - t.pos('a').x, before[name].x - before.a.x, name);
+    assert.equal(now.y, before[name].y, name);
+  }
+  assert.equal(t.pos('c').x, 1500);
+});
+
+test('Shift-drag stops the group at the edge of the next display, which can be lower than the first one', () => {
+  const t = loadShiftDrag({}, 600);
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 1300, y: 0 }, { x: 5000, y: 0 }], true);
+  const now = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  assert.equal(Math.max(...Object.values(now).map((p) => p.x)), 2560 - 56);
+  assert.equal(Math.max(...Object.values(now).map((p) => p.y)), 600 - 68);
+  for (const name of Object.keys(now)) {
+    assert.equal(now[name].x - now.a.x, before[name].x - before.a.x, name);
+    assert.equal(now[name].y - now.a.y, before[name].y - before.a.y, name);
+  }
+});
+
+test('Shift-drag dropped on the next display saves the pets once and makes that display the home display', () => {
+  const t = loadShiftDrag();
+  t.writes.length = 0;
+  t.drag('a', [{ x: 700, y: 0 }, { x: 1300, y: 0 }], true, false);
+  assert.equal(t.writes.length, 0);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, t.pos('a').x);
+  assert.equal(t.files.get('settings.json').referenceDisplay.id, 2);
+});
+
+test('Shift-drag does not enter a display that is too small for the whole group; it stays on the last display that fits', () => {
+  const t = loadShiftDrag({}, 300);
+  const before = { a: t.pos('a'), b: t.pos('b'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 1300, y: 0 }, { x: 1500, y: 0 }], true);
+  for (const name of Object.keys(before)) {
+    const now = t.pos(name === 'basket' ? 'resting-basket' : name);
+    assert.equal(now.x < 1280, true, name);
+    assert.equal(now.x - t.pos('a').x, before[name].x - before.a.x, name);
+    assert.equal(now.y - t.pos('a').y, before[name].y - before.a.y, name);
+  }
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag inside a display other than the home display does not change the home display', () => {
+  const t = loadShiftDrag();
+  t.drag('c', [{ x: 40, y: 10 }], true);
+  assert.equal(t.pos('c').x, 1540);
+  assert.equal(t.pos('d').x, 1840);
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag that ends on the same display leaves the home display alone', () => {
+  const t = loadShiftDrag();
+  t.drag('a', [{ x: -20, y: 0 }], true);
+  assert.equal(t.files.get('settings.json')?.referenceDisplay, undefined);
+});
+
+test('Shift-drag saves every moved pet in one write when the drag ends', () => {
+  const t = loadShiftDrag();
+  t.writes.length = 0;
+  t.drag('a', [{ x: -10, y: 0 }, { x: -20, y: 0 }, { x: -40, y: 0 }], true, false);
+  assert.equal(t.writes.length, 0);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 60);
+  assert.equal(t.writes[0].b.x, 360);
+  assert.ok(t.writes[0]['resting-basket']);
+});
+
+test('Shift-drag closes the bubbles of the other pets but keeps the dragged pet open', () => {
+  const t = loadShiftDrag();
+  t.pets.get('a').open = true;
+  t.pets.get('b').open = true;
+  t.drag('a', [{ x: 20, y: 0 }], true);
+  assert.equal(t.pets.get('a').open, true);
+  assert.equal(t.pets.get('b').open, false);
+});
+
+test('dragging without Shift moves one pet only, as before', () => {
+  const t = loadShiftDrag();
+  const before = { b: t.pos('b'), c: t.pos('c'), basket: t.pos('resting-basket') };
+  t.writes.length = 0;
+  t.drag('a', [{ x: 25, y: 10 }], false);
+  assert.deepEqual(t.pos('a'), { x: 125, y: 310 });
+  assert.deepEqual([t.pos('b'), t.pos('c'), t.pos('resting-basket')], [before.b, before.c, before.basket]);
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 125);
+  assert.equal(t.writes[0].b.x, 400);
+});
+
+test('a lone pet with Shift held drags like a normal drag', () => {
+  const t = loadShiftDrag();
+  t.drag('c', [{ x: 10, y: 10 }], true);
+  assert.deepEqual(t.pos('c'), { x: 1510, y: 310 });
+});
+
+test('Shift does not group pets while arrange mode is on', () => {
+  const t = loadShiftDrag({ 'settings.json': { arrangeMode: true } });
+  const before = { b: t.pos('b'), c: t.pos('c'), basket: t.pos('resting-basket') };
+  t.drag('a', [{ x: 25, y: 10 }], true, false);
+  assert.deepEqual([t.pos('b'), t.pos('c'), t.pos('resting-basket')], [before.b, before.c, before.basket]);
+});
+
+test('a pet that leaves during a Shift-drag drops out of the group without an error', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'a' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  t.refreshPets(() => list(['a', 'c']));
+  assert.ok(!t.pets.has('b'));
+  assert.doesNotThrow(() => t.ipc.emit('drag-move', event, { x: -30, y: 0 }));
+  assert.equal(t.pos('a').x, 70);
+  t.writes.length = 0;
+  assert.doesNotThrow(() => t.ipc.emit('drag-end', event, true));
+  assert.equal(t.writes.length, 1);
+  assert.equal(t.writes[0].a.x, 70);
+});
+
+test('a new window with the same id is not moved or saved by the old group', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'a' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  const old = t.pets.get('b');
+  t.refreshPets(() => list(['a', 'c']));
+  t.refreshPets(() => list(['a', 'b', 'c']));
+  const fresh = t.pets.get('b');
+  assert.notEqual(fresh, old);
+  const spot = { ...fresh.pos };
+  t.ipc.emit('drag-move', event, { x: -30, y: 0 });
+  assert.equal(fresh.pos.x, spot.x);
+  assert.equal(fresh.pos.y, spot.y);
+  t.writes.length = 0;
+  t.ipc.emit('drag-end', event, true);
+  assert.equal(t.writes[0].b.x, spot.x);
+});
+
+test('starting a Shift-drag leaves the windows of the other display untouched', () => {
+  const t = loadShiftDrag();
+  const bounds = [];
+  t.pets.get('c').win.setBounds = (next) => bounds.push(next);
+  t.drag('a', [{ x: -20, y: 0 }], true);
+  assert.deepEqual(bounds, []);
+});
+
+test('a pet at the edge leaving mid-drag no longer limits the rest of the group', () => {
+  const t = loadShiftDrag();
+  const now = Date.now();
+  const list = (ids) => ids.map((id) => ({ id, tool: 'openbot', state: 'working', since: now }));
+  const event = { sender: { id: 'b' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -10, y: 0 });
+  t.refreshPets(() => list(['b', 'c']));
+  t.ipc.emit('drag-move', event, { x: -150, y: 0 });
+  assert.equal(t.pets.get('b').pos.x, 250);
 });

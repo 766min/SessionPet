@@ -73,19 +73,21 @@ Below the header, each row has its label in a left column:
 Each pet represents a main session. Task, progress, token usage and the last reply come from that session. Subagents and delegated work do not get their own pets. An OpenBot shared channel has one pet, which also tracks active delegated work when the directly assigned agents stop.
 
 Sessions waiting for you come first, then working ones, then resting ones.
-A session that rests for 20 minutes moves to the basket. The app hides any session after 3 hours without recorded activity.
+A session that rests for 20 minutes moves to the basket. By default the app hides any session after 3 hours without recorded activity; you can change this to 1 hour in the settings tab.
 A waiting session stays on the desktop until it resumes or expires.
 
 Close it with ×, Esc, or by clicking the pet again. Drag pets anywhere; they remember their spot.
 
-## Plan limits on the home window
+## Moving pets
 
-The home window shows how much of your plan is left, once per tool rather than on every pet.
+- **Drag**: drag one pet anywhere. It remembers its spot.
+- **Shift + drag**: hold Shift while dragging a pet and every pet and the basket on the same monitor move together, keeping their spacing. Drag onto the next monitor and the whole group follows it; the group stops together at that monitor's edge. The group only moves to a monitor it fits on as a whole; if it is spread too wide for a smaller monitor it stays on the last monitor it fit on. In arrange mode Shift + drag works like a normal drag.
+- **F8**: click a pet or the basket once, then press F8. All pets and the basket move to the next monitor (left to right, then back to the first). F8 is read only while a pet window has the keyboard focus, so it is ignored while you use another app. In arrange mode the row stands along the bottom of the new monitor.
+- The monitor you moved to (by F8, or by dropping a Shift group on a different monitor than it started on) is remembered as the home monitor. Arrange mode, new pets and the basket use it. Moving a group around inside the same monitor does not change it. If it is not connected, the primary monitor is used until it returns.
 
-- **Codex**: the plan name and a bar for each window it reports (5-hour and weekly), with the percent left and when it resets. A plan with only a weekly window shows that one bar. The bar turns amber at 30% left and red at 10%.
-- **Claude Code**: shows `한도 정보 없음` (no limit info) for now. Its limits are not in the session logs.
-- **No limits reported** (API keys, some free plans): `한도 정보 없음`. Nothing is guessed.
-- OpenBot and the hook-based tools show no bar: they use several models or report no plan.
+## Settings tab
+
+Use **Home | Settings** at the top of the Home window. You can set bubble background opacity (40-100%, default 88%), text size (small, normal, large), always on top, how long a session stays on screen (1 or 3 hours, default 3), and pet size (75-200% in 25% steps, default 100%; it scales pets, status emoji and the basket, not the bubble), and an arrange mode that lines pets up along the bottom of the home monitor. Changes apply at once and are saved in the app data folder; a reset button restores the display and behavior defaults.
 
 ## Privacy
 
@@ -99,7 +101,7 @@ Session Pet keeps session data on your computer. It sends nothing over the netwo
 | Claude Code, Codex, OpenBot | `.git/HEAD` of each session's folder, for the branch name |
 | Grok Build, Antigravity, Cursor | Hook records in `%LOCALAPPDATA%/SessionPet/hooks` |
 
-Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. The handler stores session IDs, state, timestamps and short request text, folder, model and tool names. Turning off the card stops recording. Existing local records stay on disk, and the app displays up to 3 hours of recent activity from these integrations.
+Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. By default the handler records only what the pet needs: session IDs, state and timestamps. The first 400 characters of a new request are stored only if you turn on the request-text option in the settings tab. Turning off the card stops recording. The app deletes new records automatically 3 hours after their last activity, and records in the older format can be cleared in the settings tab. The 1 or 3 hour display setting only controls how long a session stays on screen, not how long records stay on disk.
 
 ## Develop
 

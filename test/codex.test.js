@@ -9,7 +9,7 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   t.mock.method(os, 'homedir', () => home);
-  const { readCodexSessions } = require('../src/providers/codex');
+  const { readCodexSessions, readCodexLimits } = require('../src/providers/codex');
   const now = new Date();
   const year = String(now.getFullYear());
   const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -22,7 +22,34 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
   for (const [id, originator] of [['direct', 'Codex Desktop'], ['managed', 'openbot']]) {
     append(id, 'session_meta', { id, originator, cwd: home, timestamp: now.toISOString() });
     append(id, 'event_msg', { type: 'task_started' });
+    append(id, 'unused', { padding: 'x'.repeat(4096) });
   }
+  append('managed', 'event_msg', { type: 'token_count', rate_limits: {
+    plan_type: 'test', primary: { window_minutes: 300, used_percent: 10, resets_at: Math.floor(now.getTime() / 1000) + 600 },
+  } });
+  const opened = new Map(), reads = [];
+  const openSync = fs.openSync, readSync = fs.readSync;
+  const open = t.mock.method(fs, 'openSync', (file, ...args) => {
+    const fd = openSync(file, ...args);
+    opened.set(fd, file);
+    return fd;
+  });
+  const read = t.mock.method(fs, 'readSync', (fd, buffer, offset, length, position) => {
+    reads.push({ file: opened.get(fd), length, position });
+    return readSync(fd, buffer, offset, length, position);
+  });
+  for (const [tool, excluded] of [['codex', 'managed'], ['openbot', 'direct']]) {
+    reads.length = 0;
+    const sessions = readCodexSessions({ includeCodex: tool === 'codex', includeOpenBot: tool === 'openbot' });
+    assert.deepEqual(sessions.map((s) => s.tool), [tool]);
+    const excludedReads = reads.filter(({ file }) => file === path.join(dir, `rollout-${excluded}.jsonl`));
+    assert.ok(excludedReads.every(({ length, position }) => length <= 1024 && position === 0));
+    if (excluded === 'managed') assert.equal(excludedReads.length, 1, 'only the classification header is read');
+  }
+  assert.equal(readCodexLimits(now.getTime(), { includeOpenBot: false }), null);
+  assert.equal(readCodexLimits(now.getTime()).plan, 'test');
+  open.mock.restore();
+  read.mock.restore();
   append('direct', 'event_msg', { type: 'item_completed', item: { type: 'UserMessage', content: [{ text: 'Run tests' }] } });
   append('child', 'session_meta', { id: 'child', cwd: home,
     source: { subagent: { thread_spawn: { parent_thread_id: 'direct', depth: 1 } } } });
@@ -91,4 +118,28 @@ test('local Codex logs distinguish direct sessions from OpenBot and stop animati
   db.exec('UPDATE threads SET archived = 1');
   db.close();
   assert.equal(readCodexSessions().some((s) => s.id === 'codex:resumed'), false);
+});
+
+test('Codex scans and returns only rollouts in the selected display window', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-age-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  delete require.cache[require.resolve('../src/providers/codex')];
+  const { readCodexSessions } = require('../src/providers/codex');
+  const now = Date.now();
+  for (const minutes of [59, 61]) {
+    const date = new Date(now - minutes * 60_000);
+    const dir = path.join(home, '.codex', 'sessions', String(date.getFullYear()),
+      String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `rollout-${minutes}.jsonl`);
+    fs.writeFileSync(file, JSON.stringify({
+      timestamp: date.toISOString(), type: 'session_meta',
+      payload: { id: String(minutes), originator: 'Codex Desktop', cwd: home, timestamp: date.toISOString() },
+    }) + '\n');
+    fs.utimesSync(file, date, date);
+  }
+  const read = (hours) => readCodexSessions({ now, historyMs: hours * 3_600_000 }).map((s) => s.id).sort();
+  assert.deepEqual(read(1), ['codex:59']);
+  assert.deepEqual(read(3), ['codex:59', 'codex:61']);
 });
