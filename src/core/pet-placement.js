@@ -63,7 +63,8 @@ function shapeSlots(area, scale, shape) {
     }
   } else if (shape === 'tower') {
     const room = Math.floor((basket.y - area.y) / vstep);
-    const tall = Math.max(1, Math.min(Math.floor((area.height / 2 + gap) / vstep), room + 1));
+    // never fewer than 2 levels (when the screen has room), so a tower is still a tower on a short screen at a big pet size
+    const tall = Math.max(1, Math.min(Math.max(2, Math.floor((area.height / 2 + gap) / vstep)), room + 1));
     // the basket is the bottom of the first tower, so that tower holds one pet fewer
     for (let level = 1; level < tall; level += 1) slots.push({ x: basket.x, y: basket.y - level * vstep });
     for (let column = 0; column < columns; column += 1) {

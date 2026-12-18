@@ -82,6 +82,20 @@ test('a tower stands above the basket and never rises above half of the work are
   assert.ok(spots.some((s) => s.x < basket.x), 'the next tower starts to the left');
 });
 
+test('a tower still rises on a short work area at a big pet size', () => {
+  const area = { x: 0, y: 0, width: 1366, height: 472 };
+  const basket = basketPosition(area, 200);
+  const tower = arrangePets(sessions(8), [], area, 'basket', undefined, 200, 'tower');
+  const row = arrangePets(sessions(8), [], area, 'basket', undefined, 200, 'row');
+  const spots = Object.values(tower.targets);
+  assert.ok(spots.some((spot) => spot.y < basket.y), 'some pet stands above the basket row');
+  assert.ok(tower.visible.length > row.visible.length || spots.some((spot) => spot.x === basket.x));
+  for (const [index, spot] of spots.entries()) {
+    assert.deepEqual(clampToWorkArea(spot, area, 200), spot);
+    assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 200)));
+  }
+});
+
 test('a dragged pet stays visible in every shape', () => {
   const area = { x: 0, y: 0, width: 1366, height: 728 };
   for (const shape of SHAPES) {
