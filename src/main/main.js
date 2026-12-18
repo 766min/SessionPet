@@ -209,10 +209,10 @@ function saveRow(targets) {
 // Clicking the Home window also blurs the pet window, but Home is part of the app: the bubble stays so settings can be checked on it.
 // The new focus is only known a moment after the blur, so the decision waits one tick.
 const homeFocused = () => Boolean(homeWin && !homeWin.isDestroyed() && homeWin.isFocused());
-const anyAppWindowFocused = () => homeFocused() || [...pets.values()].some((p) => p.win.isFocused());
+const alive = (pet) => pets.get(pet.id) === pet && !pet.win.isDestroyed();
 
 function closeBubbleOnBlur(pet) {
-  if (homeFocused()) return;
+  if (!alive(pet) || homeFocused()) return;
   if (!shouldCloseOnBlur({ enabled: settings.closeBubbleOnOutside, open: pet.open, dragging: drag?.p === pet, menuOpen: menuPets.has(pet) })) return;
   pet.open = false;
   pet.win.setIgnoreMouseEvents(false);
@@ -583,8 +583,9 @@ function openHome() {
   homeWin.on('closed', () => { homeWin = null; });
   // A bubble kept open for Home still closes on a click elsewhere: Home losing focus to something outside the app closes it.
   homeWin.on('blur', () => setTimeout(() => {
-    if (anyAppWindowFocused()) return;
-    for (const pet of pets.values()) closeBubbleOnBlur(pet);
+    if (homeFocused()) return;
+    // The pet that took the focus keeps its bubble; every other bubble left open for Home closes.
+    for (const pet of [...pets.values()]) if (alive(pet) && !pet.win.isFocused()) closeBubbleOnBlur(pet);
   }, 0));
 }
 
