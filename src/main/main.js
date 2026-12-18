@@ -63,7 +63,7 @@ const menuPets = new Set(); // pets whose right-click menu is showing: the menu 
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
-let arrangedPositions = {}, appliedArrangeMode = false;
+let arrangedPositions = {}, appliedArrangeMode = false, appliedArrangeShape = 'row';
 let startupSkins = new Map();
 let appliedSettings = { ...DISPLAY_DEFAULTS };
 let motionTimer, displayTimer;
@@ -405,12 +405,15 @@ function refreshPets(readSessions) {
     .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
   const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
   const changedMode = settings.arrangeMode !== appliedArrangeMode;
-  const transition = changedMode && !drag;
+  const changedShape = settings.arrangeShape !== appliedArrangeShape && appliedArrangeMode;
+  const transition = (changedMode || changedShape) && !drag;
   const arranged = transition ? settings.arrangeMode : appliedArrangeMode;
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
+  // a shape picked while a pet is dragged waits for the drop, like the mode
+  const shape = drag ? appliedArrangeShape : settings.arrangeShape;
   const { visible, resting, targets } = arranged
-    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale)
+    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale, shape)
     : partition;
   if (targets) saveRow(targets);
   applyWindowSettings();
@@ -495,6 +498,7 @@ function refreshPets(readSessions) {
     send(pet);
   }
   appliedArrangeMode = arranged;
+  appliedArrangeShape = shape;
   const count = (state) => list.filter((s) => s.state === state).length;
   if (tray) tray.setToolTip(`Session Pet · ${count('working')}마리 작업 중 / ${count('waiting') ? `${count('waiting')}마리 기다리는 중 / ` : ''}${count('idle')}마리 쉬는 중`);
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:update', homeState());

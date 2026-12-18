@@ -4,6 +4,7 @@ const DISPLAY_DEFAULTS = Object.freeze({
   alwaysOnTop: true,
   displayHours: 3,
   arrangeMode: false,
+  arrangeShape: 'row',
   petScale: 100,
   closeBubbleOnOutside: true,
   bubbleTextColor: 'auto',
@@ -15,6 +16,8 @@ const validators = {
   alwaysOnTop: (value) => typeof value === 'boolean',
   displayHours: (value) => value === 1 || value === 3,
   arrangeMode: (value) => typeof value === 'boolean',
+  // how the arranged pets stand: one row, several rows or a tower
+  arrangeShape: (value) => ['row', 'rows', 'tower'].includes(value),
   // pet and emoji size in percent: 75 to 200 in steps of 25
   petScale: (value) => Number.isInteger(value) && value >= 75 && value <= 200 && value % 25 === 0,
   // an open bubble closes when the user clicks anywhere else (another app, the desktop, another pet)
