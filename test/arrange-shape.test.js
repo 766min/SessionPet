@@ -312,3 +312,37 @@ test('arrangeCorner mirrors each shape across work areas and preserves the botto
     assert.deepEqual(arrangePets(pets, [], workArea, 'basket', undefined, scale, shape, 'center'), baseline);
   }
 });
+
+test('the home screen offers the four arrange corners and resets to bottom-right', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const html = read('src/renderer/home/home.html');
+  for (const v of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) assert.match(html, new RegExp(`name="arrangeCorner" value="${v}"`), v);
+  assert.match(html, /<b id="l-arrangeCorner">정렬 위치<\/b>/);
+  const js = read('src/renderer/home/home.js');
+  assert.match(js, /change\('arrangeCorner'/);
+  assert.match(js, /arrangeCorner: 'bottom-right'/);
+  assert.match(js, /name="arrangeCorner"[\s\S]*r\.value === v\.arrangeCorner/);
+});
+
+test('the home settings save arrangeCorner, refuse bad values and reset it', () => {
+  const settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} };
+  const saved = [];
+  const update = createHomeSettings({ settings, providerIds: [], hookProviders: {}, saveSettings: (s) => { saved.push(s); return true; }, refresh() {} });
+  assert.ok(update('arrangeCorner', 'middle'));
+  assert.equal(saved.length, 0);
+  assert.equal(update('arrangeCorner', 'top-left'), null);
+  assert.equal(settings.arrangeCorner, 'top-left');
+  assert.equal(update('resetSettings', true), null);
+  assert.equal(settings.arrangeCorner, 'bottom-right');
+});
+
+test('home texts name the chosen corner instead of a fixed bottom-right', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/home/home.html'), 'utf8');
+  assert.doesNotMatch(html, /오른쪽 아래/);
+  assert.match(html, /id="d-pos"[^>]*>[^<]*정렬 위치/);
+  assert.match(html, /id="rd-body"[\s\S]*정렬 모양·정렬 위치/);
+});
