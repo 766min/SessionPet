@@ -206,7 +206,13 @@ function saveRow(targets) {
 
 // An open bubble closes when its window loses focus: a click on another app, the desktop or another pet.
 // The window is transparent and click-through outside the pet and the bubble, so losing focus is the only sign of such a click.
+// Clicking the Home window also blurs the pet window, but Home is part of the app: the bubble stays so settings can be checked on it.
+// The new focus is only known a moment after the blur, so the decision waits one tick.
+const homeFocused = () => Boolean(homeWin && !homeWin.isDestroyed() && homeWin.isFocused());
+const anyAppWindowFocused = () => homeFocused() || [...pets.values()].some((p) => p.win.isFocused());
+
 function closeBubbleOnBlur(pet) {
+  if (homeFocused()) return;
   if (!shouldCloseOnBlur({ enabled: settings.closeBubbleOnOutside, open: pet.open, dragging: drag?.p === pet, menuOpen: menuPets.has(pet) })) return;
   pet.open = false;
   pet.win.setIgnoreMouseEvents(false);
@@ -336,7 +342,7 @@ function createPet(s, target) {
     event.preventDefault();
     moveToNextDisplay(pet);
   });
-  win.on('blur', () => closeBubbleOnBlur(pet));
+  win.on('blur', () => setTimeout(() => closeBubbleOnBlur(pet), 0));
   win.webContents.on('did-finish-load', () => {
     pet.ready = true;
     layout(pet);
@@ -575,6 +581,11 @@ function openHome() {
   homeWin.loadFile(path.join(__dirname, '..', 'renderer', 'home', 'home.html'));
   homeWin.once('ready-to-show', () => homeWin.show());
   homeWin.on('closed', () => { homeWin = null; });
+  // A bubble kept open for Home still closes on a click elsewhere: Home losing focus to something outside the app closes it.
+  homeWin.on('blur', () => setTimeout(() => {
+    if (anyAppWindowFocused()) return;
+    for (const pet of pets.values()) closeBubbleOnBlur(pet);
+  }, 0));
 }
 
 function menuTemplate() {
