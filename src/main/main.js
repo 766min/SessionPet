@@ -472,6 +472,8 @@ function refreshPets(readSessions) {
   const taken = [];
   const firstBasket = !arranged && !pets.has(BASKET_ID) && !savedSpot(BASKET_ID);
   for (const s of visible) {
+    // a new pet waits for the drop while the arrangement is carried: the home display may still change
+    if (arranged && drag?.group && !pets.has(s.id)) continue;
     // the user picked another animal for this LLM: swap the pet in place, same spot
     const old = pets.get(s.id);
     if (old && s.id !== BASKET_ID && old.animal !== s.animal) {
@@ -685,7 +687,8 @@ function connectMessages() {
         return { id: pet.id, pos: { ...pos }, displayId: display.id, area: display.workArea };
       });
       const members = pickMembers(held.id, items);
-      if (members.length < 2) return null;
+      // one arranged pet still carries the arrangement: its drop picks the home display like a bigger group's
+      if (members.length < 2 && !appliedArrangeMode) return null;
       const group = members.map(({ id }) => pets.get(id));
       const startDisplayId = items.find((item) => item.id === held.id).displayId;
       // The display the group may stand on right now: the one under the dragged pet, if the whole group fits there.

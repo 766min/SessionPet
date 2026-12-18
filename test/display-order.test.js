@@ -494,3 +494,30 @@ test('arrange mode: a drag without Shift still moves one pet and it goes back on
   env.flush();
   assert.deepEqual(at(env, 'a'), before.a);
 });
+
+test('arrange mode: one pet alone (no basket) dropped by Shift on another display makes it the home display', () => {
+  const { env, refresh } = start({ settings: { arrangeMode: true } }, ['a']);
+  assert.equal(env.pets.size, 1);
+  groupDrag(env, 'a', 1400, -60);
+  assert.deepEqual({ ...env.settings.referenceDisplay }, referenceOf(right));
+  refresh();
+  assert.equal(inside(at(env, 'a'), right), true);
+});
+
+test('arrange mode: a new session that appears while the arrangement is carried waits for the drop and then joins it on the new home display', () => {
+  const { env } = start({ settings: { arrangeMode: true } }, ['a', 'b']);
+  const list = ['a', 'b', 'c'].map((id) => ({ id, state: 'working', since: env.clock.now, tool: 'openbot' }));
+  const event = { sender: { id: env.pets.get('a').win.webContents.id } };
+  env.electron.ipcMain.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  env.electron.ipcMain.emit('drag-move', event, { x: 1400, y: -60 });
+  env.refreshPets(() => list);
+  env.flush();
+  assert.equal(env.pets.has('c'), false, 'the new pet is not shown on the old display while the hand holds the arrangement');
+  env.electron.ipcMain.emit('drag-end', event, true);
+  env.flush();
+  env.refreshPets(() => list);
+  env.flush();
+  for (const pet of env.pets.values()) pet.win.webContents.emit('did-finish-load');
+  env.flush();
+  for (const id of ['a', 'b', 'c']) assert.equal(inside(at(env, id), right), true, `${id} stands on the home display`);
+});
