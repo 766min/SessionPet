@@ -17,6 +17,8 @@ const sessions = (delegated) => `
          v.turn_id IN (SELECT turnId FROM delegated_turns) delegated,
          json_extract(a.agent_json, '$.name') agent,
          json_extract(a.agent_json, '$.hiddenAt') IS NOT NULL hidden,
+         EXISTS (SELECT 1 FROM projection_thread_messages m
+          WHERE m.thread_id = t.thread_id AND m.turn_id = v.turn_id AND m.author = 'user') hasUserMessage,
          json_extract(a.agent_json, '$.workspacePath') workspace,
          (SELECT json_extract(m.message_json, '$.text') FROM projection_thread_messages m
           WHERE m.thread_id = t.thread_id AND m.turn_id = v.turn_id AND m.author = 'user'
@@ -127,7 +129,7 @@ function readOpenBotSessions(providerSessions = [], file,
     const rows = sessionRows.all(new Date(now - historyMs).toISOString()).flatMap((row) => {
       const channel = channelOf?.get(row.turnId) || threadChannel?.get(row.id) || null;
       if (row.delegated && !channel) return [];
-      if (row.hidden && !channel) return [];
+      if (row.hidden && !channel && !row.hasUserMessage) return [];
       const provider = providers.get(row.providerSession);
       const cwd = provider?.cwd || row.workspace || '';
       const state = row.waitingAt ? 'waiting' : row.working ? 'working' : 'idle';

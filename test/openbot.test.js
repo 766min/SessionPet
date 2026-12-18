@@ -131,10 +131,21 @@ test('agents answering the same channel share one chick', (t) => {
     UPDATE projection_agents SET agent_json = json_set(agent_json, '$.hiddenAt', '2026-12-08')
       WHERE agent_id IN ('b', 'c');
   `);
+  // An older user message does not make the selected background turn visible.
+  db.exec(`INSERT INTO projection_thread_messages VALUES
+    ('t3','old-turn','user',1,NULL,'{"text":"Earlier conversation"}')`);
   const remaining = readOpenBotSessions([], file);
   assert.deepEqual(remaining.map(({ id, state }) => ({ id, state })), [
     { id: 'openbot:channel:ch', state: 'working' },
   ]);
+
+  // A direct message can have no text, for example if it only carries an attachment.
+  db.exec(`INSERT INTO projection_thread_messages VALUES ('t3','u3','user',1,NULL,'{}')`);
+  const direct = readOpenBotSessions([], file).find((s) => s.id === 'openbot:t3');
+  assert.equal(direct?.state, 'working');
+  db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ? WHERE turn_id = 'u3'").run(now);
+  assert.equal(readOpenBotSessions([], file).find((s) => s.id === direct.id)?.state, 'idle');
+  db.exec("DELETE FROM projection_thread_messages WHERE turn_id = 'u3'");
 
   db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ? WHERE turn_id = 'u2'").run(now);
   const [delegated] = readOpenBotSessions([], file);
