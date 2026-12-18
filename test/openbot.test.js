@@ -75,7 +75,7 @@ test('OpenBot owns session identity and activity state even when Codex supplies 
   db.close();
 });
 
-test('agents answering the same channel share one chick', (t) => {
+test('agents answering the same channel share one chick', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-openbot-'));
   const file = path.join(dir, 'openbot.db');
   const db = new DatabaseSync(file);
@@ -131,10 +131,28 @@ test('agents answering the same channel share one chick', (t) => {
     UPDATE projection_agents SET agent_json = json_set(agent_json, '$.hiddenAt', '2026-12-08')
       WHERE agent_id IN ('b', 'c');
   `);
+  // An older user message does not make the selected background turn visible.
+  db.exec(`INSERT INTO projection_thread_messages VALUES
+    ('t3','old-turn','user',1,NULL,'{"text":"Earlier conversation"}')`);
   const remaining = readOpenBotSessions([], file);
   assert.deepEqual(remaining.map(({ id, state }) => ({ id, state })), [
     { id: 'openbot:channel:ch', state: 'working' },
   ]);
+
+  await t.test('a routine-only turn from a hidden agent stays hidden', () => {
+    db.exec(`INSERT INTO projection_thread_messages VALUES
+      ('t3','u3','user',1,NULL,'{"source":"routine","text":"Scheduled run"}')`);
+    assert.deepEqual(readOpenBotSessions([], file).map((s) => s.id), ['openbot:channel:ch']);
+  });
+  db.exec("DELETE FROM projection_thread_messages WHERE turn_id = 'u3'");
+
+  // A direct message can have no text, for example if it only carries an attachment.
+  db.exec(`INSERT INTO projection_thread_messages VALUES ('t3','u3','user',1,NULL,'{}')`);
+  const direct = readOpenBotSessions([], file).find((s) => s.id === 'openbot:t3');
+  assert.equal(direct?.state, 'working');
+  db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ? WHERE turn_id = 'u3'").run(now);
+  assert.equal(readOpenBotSessions([], file).find((s) => s.id === direct.id)?.state, 'idle');
+  db.exec("DELETE FROM projection_thread_messages WHERE turn_id = 'u3'");
 
   db.prepare("UPDATE projection_turns SET status = 'completed', completed_at = ? WHERE turn_id = 'u2'").run(now);
   const [delegated] = readOpenBotSessions([], file);
