@@ -337,3 +337,12 @@ test('the home settings save arrangeCorner, refuse bad values and reset it', () 
   assert.equal(update('resetSettings', true), null);
   assert.equal(settings.arrangeCorner, 'bottom-right');
 });
+
+test('home texts name the chosen corner instead of a fixed bottom-right', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/home/home.html'), 'utf8');
+  assert.doesNotMatch(html, /오른쪽 아래/);
+  assert.match(html, /id="d-pos"[^>]*>[^<]*정렬 위치/);
+  assert.match(html, /id="rd-body"[\s\S]*정렬 모양·정렬 위치/);
+});
