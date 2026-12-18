@@ -395,6 +395,9 @@ function tick() {
   refreshPets(DEMO ? demoSessions : readDesktopSessions);
 }
 
+// ids of the sessions that were known when the arrangement was picked up
+let carriedIds;
+
 function refreshPets(readSessions) {
   let list;
   const now = Date.now();
@@ -408,6 +411,9 @@ function refreshPets(readSessions) {
   const changedShape = settings.arrangeShape !== appliedArrangeShape && appliedArrangeMode;
   const transition = (changedMode || changedShape) && !drag;
   const arranged = transition ? settings.arrangeMode : appliedArrangeMode;
+  // Sessions that appear while an arrangement is carried wait for the drop: the home display may still change, and they
+  // must not take a place from a pet in the hand before then.
+  if (arranged && drag?.group && carriedIds) list = list.filter((s) => carriedIds.has(s.id));
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
   // a shape picked while a pet is dragged waits for the drop, like the mode
@@ -472,8 +478,6 @@ function refreshPets(readSessions) {
   const taken = [];
   const firstBasket = !arranged && !pets.has(BASKET_ID) && !savedSpot(BASKET_ID);
   for (const s of visible) {
-    // a new pet waits for the drop while the arrangement is carried: the home display may still change
-    if (arranged && drag?.group && !pets.has(s.id)) continue;
     // the user picked another animal for this LLM: swap the pet in place, same spot
     const old = pets.get(s.id);
     if (old && s.id !== BASKET_ID && old.animal !== s.animal) {
@@ -680,6 +684,7 @@ function connectMessages() {
     // A mode change that waits for the drop is not a group to move.
     startGroup: (held) => {
       if (settings.arrangeMode !== appliedArrangeMode) return null;
+      carriedIds = new Set(lastAll.map((s) => s.id));
       const { width, height } = cat();
       const items = [...pets.values()].filter((pet) => pet.ready).map((pet) => {
         const pos = motions.get(pet)?.to ?? pet.pos;

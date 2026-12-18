@@ -521,3 +521,18 @@ test('arrange mode: a new session that appears while the arrangement is carried 
   env.flush();
   for (const id of ['a', 'b', 'c']) assert.equal(inside(at(env, id), right), true, `${id} stands on the home display`);
 });
+
+test('arrange mode: a new session while the arrangement is carried takes no place from a pet in the hand, even when the row is full', () => {
+  const ids = Array.from({ length: 40 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+  const { env } = start({ settings: { arrangeMode: true } }, ids);
+  const before = [...env.pets.keys()].sort();
+  const list = [...ids, 'new'].map((id) => ({ id, state: 'working', since: env.clock.now + (id === 'new' ? 1000 : 0), tool: 'openbot' }));
+  const event = { sender: { id: env.pets.get(before[0]).win.webContents.id } };
+  env.electron.ipcMain.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  env.electron.ipcMain.emit('drag-move', event, { x: -30, y: -30 });
+  env.refreshPets(() => list);
+  env.flush();
+  assert.deepEqual([...env.pets.keys()].sort(), before, 'the same pets stay in the hand');
+  env.electron.ipcMain.emit('drag-end', event, true);
+  env.flush();
+});
