@@ -48,6 +48,8 @@ const MAX_ROWS = 3;
 
 const TOOL_ORDER = ['claude-code', 'codex', 'openbot'];
 const toolRank = (session) => { const at = TOOL_ORDER.indexOf(session.tool); return at < 0 ? TOOL_ORDER.length : at; };
+// Tools outside the known three come last, one group per tool id (so each gets its own tower).
+const toolKey = (session) => (toolRank(session) < TOOL_ORDER.length ? session.tool : `~${session.tool ?? ''}`);
 
 // The geometry of one arrange shape. Every spot lies inside the work area and none overlap.
 // row: one line going left from the basket. rows: that line, then the line above it when full (3 lines at most).
@@ -93,9 +95,9 @@ function towerSpots(list, towers) {
   for (let i = 0; i < list.length;) {
     while (at < towers.length && !towers[at].length) at += 1;
     if (at >= towers.length) return null;
-    const rank = toolRank(list[i]);
+    const key = toolKey(list[i]);
     let level = 0;
-    while (i < list.length && toolRank(list[i]) === rank) {
+    while (i < list.length && toolKey(list[i]) === key) {
       if (level >= towers[at].length) { at += 1; level = 0; if (at >= towers.length) return null; continue; }
       spots[list[i].id] = towers[at][level]; level += 1; i += 1;
     }
@@ -110,7 +112,7 @@ function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_P
   const ordered = [...visible].sort((a, b) => ((priority[a.state] ?? 2) - (priority[b.state] ?? 2)
     || (b.lastActivity ?? b.since) - (a.lastActivity ?? a.since) || a.id.localeCompare(b.id)));
   // Who stays on screen follows the state priority; where they stand follows the tool order (stable inside a tool).
-  const byTool = (list) => list.map((s, n) => [s, n]).sort((a, b) => toolRank(a[0]) - toolRank(b[0]) || a[1] - b[1]).map(([s]) => s);
+  const byTool = (list) => list.map((s, n) => [s, n]).sort((a, b) => toolRank(a[0]) - toolRank(b[0]) || toolKey(a[0]).localeCompare(toolKey(b[0])) || a[1] - b[1]).map(([s]) => s);
   // The first count pets by priority; a dragged pet is never pushed out by a newer session.
   const keep = (count) => {
     const head = ordered.slice(0, count);
@@ -121,8 +123,10 @@ function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_P
   let kept = [], spots = {};
   for (let count = Math.min(ordered.length, slots.length); count >= 0; count -= 1) {
     kept = byTool(keep(count));
-    if (towers) { const placed = towerSpots(kept, towers); if (!placed) continue; spots = placed; }
-    else spots = Object.fromEntries(kept.map(({ id }, index) => [id, slots[index]]));
+    // Towers split by tool can run out of columns while spots stay empty. Then nobody goes to the basket for that:
+    // the same tool order fills the spots one after another, ignoring the tower borders.
+    const placed = towers ? towerSpots(kept, towers) : null;
+    spots = placed || Object.fromEntries(kept.map(({ id }, index) => [id, slots[index]]));
     break;
   }
   const inside = new Set(kept.map(({ id }) => id));

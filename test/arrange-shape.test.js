@@ -216,3 +216,17 @@ test('mixed tools: no overlap and nothing off screen in every shape, screen and 
     assert.equal(result.visible.length + result.resting.length, count);
   }
 });
+
+test('tower: other tools get their own tower each, and spare spots never send pets to the basket', () => {
+  const area = { x: 0, y: 0, width: 911, height: 472 };
+  const mk = (tool, n) => Array.from({ length: n }, (_, i) => ({ id: `${tool}-${i}`, tool, state: 'working', since: 0, lastActivity: 100 - i }));
+  const split = arrangePets([...mk('gemini', 1), ...mk('cursor', 1)], [], area, 'basket', undefined, 100, 'tower');
+  assert.notEqual(split.targets['gemini-0'].x, split.targets['cursor-0'].x, 'two other tools never share a tower');
+  const list = [...mk('claude-code', 2), ...mk('codex', 3), ...mk('openbot', 3), ...mk('gemini', 3)];
+  const tower = arrangePets(list, [], area, 'basket', undefined, 200, 'tower');
+  const row = arrangePets(list, [], area, 'basket', undefined, 200, 'row');
+  assert.ok(tower.visible.length >= row.visible.length);
+  assert.equal(tower.visible.length, 11, 'free spots were left empty while pets waited in the basket');
+  const spots = tower.visible.map((s) => tower.targets[s.id]);
+  for (const [index, spot] of spots.entries()) assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 200)));
+});
