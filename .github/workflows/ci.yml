@@ -61,6 +61,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist:mac
+        env:
+          # Allow ad-hoc signing on PRs. This step receives no signing credentials.
+          CSC_FOR_PULL_REQUEST: 'true'
       - name: Verify the app inside the DMG
         shell: bash
         run: |
@@ -72,7 +75,12 @@ jobs:
           hdiutil attach "$artifact.dmg" -readonly -nobrowse -mountpoint "$mount_point"
           trap 'hdiutil detach "$mount_point"' EXIT
 
-          contents="$mount_point/Session Pet.app/Contents"
+          app="$mount_point/Session Pet.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          signature="$(codesign -dv "$app" 2>&1)"
+          grep -Fx 'Signature=adhoc' <<< "$signature"
+
+          contents="$app/Contents"
           plist="$contents/Info.plist"
           agent="$(plutil -extract LSUIElement raw -expect bool "$plist")"
           executable="$(plutil -extract CFBundleExecutable raw "$plist")"
@@ -84,7 +92,7 @@ jobs:
       - name: Upload macOS test build
         uses: actions/upload-artifact@v7
         with:
-          name: SessionPet-mac-arm64
+          name: SessionPet-mac-arm64-adhoc
           path: |
             dist/SessionPet-*-mac-arm64.dmg
             dist/SessionPet-*-mac-arm64.zip

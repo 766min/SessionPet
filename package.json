@@ -39,7 +39,7 @@
       ],
       "icon": "assets/icon-mac.png",
       "artifactName": "SessionPet-${version}-mac-${arch}.${ext}",
-      "identity": null,
+      "identity": "-",
       "hardenedRuntime": false,
       "notarize": false,
       "extendInfo": { "LSUIElement": true }
