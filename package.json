@@ -12,7 +12,8 @@
     "demo": "electron . --demo",
     "test": "node --test",
     "assets": "electron scripts/assets.js && electron scripts/icon.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac --arm64 --publish never"
   },
   "devDependencies": {
     "electron": "^45.6.1",
@@ -31,6 +32,18 @@
       "package.json", "LICENSE", "assets/LICENSE"
     ],
     "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["arm64"] },
+        { "target": "zip", "arch": ["arm64"] }
+      ],
+      "icon": "assets/icon-mac.png",
+      "artifactName": "SessionPet-${version}-mac-${arch}.${ext}",
+      "identity": null,
+      "hardenedRuntime": false,
+      "notarize": false,
+      "extendInfo": { "LSUIElement": true }
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
