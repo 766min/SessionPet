@@ -105,7 +105,9 @@ function readProgress(plan) {
     current: current ? short(current.step || current.text, 50) : null };
 }
 
-function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA && path.join(process.env.APPDATA, 'OpenBot', 'openbot.db'),
+const openBotDatabasePath = (appData) => path.join(appData, 'OpenBot', 'openbot.db');
+
+function readOpenBotSessions(providerSessions = [], file,
   { now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
   if (!file) return [];
   let db;
@@ -171,4 +173,4 @@ function readOpenBotSessions(providerSessions = [], file = process.env.APPDATA &
   }
 }
 
-module.exports = { readOpenBotSessions };
+module.exports = { openBotDatabasePath, readOpenBotSessions };

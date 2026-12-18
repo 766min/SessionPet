@@ -86,6 +86,8 @@
     login.checked = d.openAtLogin;
     login.disabled = !d.packaged;
     $('login-note').textContent = d.packaged ? '컴퓨터를 켜면 동물들이 바로 나와요' : '설치한 앱에서만 켤 수 있어요';
+    $('hook-prompts-row').hidden = !d.hooksSupported;
+    $('hook-logs-row').hidden = !d.hooksSupported;
     $('opt-hook-prompts').checked = d.hookPrompts;
     $('opt-hook-prompts').disabled = d.hookControlsDisabled;
     $('btn-clear-hook-logs').disabled = d.hookControlsDisabled;

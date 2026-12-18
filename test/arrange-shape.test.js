@@ -8,6 +8,31 @@ const SCREENS = [{ w: 1366, h: 728 }, { w: 1707, h: 960 }, { w: 1920, h: 1040 }]
 const session = (n) => ({ id: `s${String(n).padStart(2, '0')}`, state: ['waiting', 'working', 'idle'][n % 3], since: 0, lastActivity: 1000 - n });
 const sessions = (count) => Array.from({ length: count }, (_, n) => session(n));
 const SHAPES = ['row', 'rows', 'tower'];
+
+test('every arrangement stays inside macOS work areas with a menu bar and a bottom or left Dock', () => {
+  const displays = [
+    { bounds: { x: 0, y: 0, width: 1440, height: 900 }, workArea: { x: 0, y: 28, width: 1440, height: 800 } },
+    { bounds: { x: -1280, y: 0, width: 1280, height: 720 }, workArea: { x: -1216, y: 24, width: 1216, height: 696 } },
+  ];
+  for (const { bounds, workArea } of displays) {
+    for (const shape of SHAPES) {
+      const { targets } = arrangePets(sessions(80), sessions(1), workArea, 'basket', undefined, 175, shape);
+      const basket = targets.basket;
+      const { width, height } = petSize(175);
+      assert.deepEqual(basket, basketPosition(workArea, 175));
+      if (workArea.y + workArea.height < bounds.y + bounds.height) {
+        assert.ok(basket.y + height < bounds.y + bounds.height);
+      } else {
+        assert.ok(workArea.x > bounds.x);
+      }
+      for (const pos of Object.values(targets)) {
+        assert.ok(pos.x >= workArea.x && pos.x + width <= workArea.x + workArea.width);
+        assert.ok(pos.y >= workArea.y && pos.y + height <= workArea.y + workArea.height);
+      }
+    }
+  }
+});
+
 const TOOLS = ['codex', 'openbot', 'claude-code', 'gemini'];
 // mixed tools, all the same state so the tool order alone decides where they stand
 const mixed = (count) => Array.from({ length: count }, (_, n) => ({ id: `m${String(n).padStart(2, '0')}`, tool: TOOLS[n % 4], state: 'working', since: 0, lastActivity: 1000 - n }));

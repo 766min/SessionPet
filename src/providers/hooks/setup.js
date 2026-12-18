@@ -15,10 +15,13 @@ const events = {
   cursor: ['beforeSubmitPrompt', 'postToolUse', 'postToolUseFailure', 'stop', 'sessionEnd'],
 };
 
-const hookRoot = () => path.join(process.env.LOCALAPPDATA || os.homedir(), 'SessionPet', 'hooks');
+// Existing Windows registrations refer to this script by absolute path.
+const hookRoot = (userData) => process.platform === 'win32'
+  ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'SessionPet', 'hooks')
+  : path.join(userData, 'hooks');
 const configPath = (id, home = os.homedir()) => path.join(home, ...HOOK_PROVIDERS[id].config);
 const marker = (id, root) => path.join(root, id + '.enabled');
-const hookEnabled = (id, root = hookRoot()) => fs.existsSync(marker(id, root));
+const hookEnabled = (id, root) => fs.existsSync(marker(id, root));
 
 function saveAtomic(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -32,14 +35,14 @@ function saveAtomic(file, content) {
 }
 
 const promptMarker = (root) => path.join(root, 'save-prompts.enabled');
-const hookPromptsEnabled = (root = hookRoot()) => fs.existsSync(promptMarker(root));
+const hookPromptsEnabled = (root) => fs.existsSync(promptMarker(root));
 
-function setHookPrompts(enabled, root = hookRoot()) {
+function setHookPrompts(enabled, root) {
   if (enabled) saveAtomic(promptMarker(root), '');
   else fs.rmSync(promptMarker(root), { force: true });
 }
 
-function updateHookScript(root = hookRoot()) {
+function updateHookScript(root) {
   const target = path.join(root, 'session-pet-hook.ps1');
   const script = fs.readFileSync(path.join(__dirname, 'provider-hook.ps1'));
   try { if (script.equals(fs.readFileSync(target))) return; }
@@ -47,7 +50,8 @@ function updateHookScript(root = hookRoot()) {
   saveAtomic(target, script);
 }
 
-function configureHook(id, enabled, { root = hookRoot(), home = os.homedir() } = {}) {
+function configureHook(id, enabled, { root, home = os.homedir() } = {}) {
+  if (process.platform !== 'win32') throw new Error('Hooks are only supported on Windows');
   if (!Object.hasOwn(HOOK_PROVIDERS, id)) throw new Error('Unknown hook provider');
   if (!enabled) {
     fs.rmSync(marker(id, root), { force: true });

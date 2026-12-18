@@ -111,7 +111,7 @@
             <label class="switch"><input type="checkbox" id="opt-login" aria-labelledby="l-login" aria-describedby="login-note"><i></i></label>
             <p class="item-err" id="e-openAtLogin" role="alert"></p>
           </li>
-          <li>
+          <li id="hook-prompts-row" hidden>
             <div class="txt"><b id="l-hp">훅에 요청 내용 저장</b><span id="d-hp" class="muted">켜면 새 요청의 앞 400자를 이 PC의 Session Pet 훅 기록에 저장해요.</span></div>
             <label class="switch"><input type="checkbox" id="opt-hook-prompts" aria-labelledby="l-hp" aria-describedby="d-hp"><i></i></label>
           </li>
@@ -152,7 +152,7 @@
             <p class="item-err" id="e-resetSettings" role="alert"></p>
             <p class="item-ok" id="ok-resetSettings" role="status"></p>
           </li>
-          <li>
+          <li id="hook-logs-row" hidden>
             <div class="txt"><b id="l-hl">Session Pet 훅 기록 지우기</b><span id="d-hl" class="muted">Grok Build, Antigravity, Cursor의 Session Pet 기록만 지워요. 새 기록은 마지막 활동 3시간 뒤 자동 정리하고, 이전 버전 기록은 직접 지울 수 있어요.</span></div>
             <button id="btn-clear-hook-logs" class="btn" aria-describedby="d-hl">기록 지우기</button>
           </li>

@@ -4,7 +4,7 @@ const { takenAnimals, claimAnimal } = require('../core/animal-pick');
 
 // activeIds() lists the LLMs that are switched on and found: only those hold an animal.
 function createHomeSettings({
-  settings, providerIds, activeIds = () => providerIds, hookProviders, demo, configureHook,
+  settings, providerIds, activeIds = () => providerIds, hookProviders, hooksSupported = true, demo, configureHook,
   saveSettings, refresh, setOpenAtLogin, setHookPrompts, clearHookLogs,
 }) {
   function commit(changes) {
@@ -22,6 +22,10 @@ function createHomeSettings({
 
   return (key, value) => {
     if (typeof key !== 'string') return null;
+    if (!hooksSupported && (key === 'hookPrompts' || key === 'clearHookLogs'
+      || (key.startsWith('provider:') && Object.hasOwn(hookProviders, key.slice(9))))) {
+      return '훅 설정은 Windows에서만 쓸 수 있어요.';
+    }
     if (key === 'resetSettings') return value === true ? commit(DISPLAY_DEFAULTS) : null;
     if (Object.hasOwn(DISPLAY_DEFAULTS, key)) {
       if (!validDisplaySetting(key, value)) return '설정값이 올바르지 않아요.';

@@ -7,7 +7,9 @@ const { readHookSessions } = require('./hooks/reader');
 // sessions waiting for the user come first, then working ones, then resting ones
 const rank = (s) => ({ waiting: 0, working: 1 })[s.state] ?? 2;
 
-function readDesktopSessions({ enabled = () => true, includeHookPrompts = false, now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
+function readDesktopSessions({
+  enabled = () => true, openBotFile, hookDirectory, includeHookPrompts = false, now = Date.now(), historyMs = RECENT_HISTORY_MS,
+} = {}) {
   const includeClaude = enabled('claude-code');
   const includeCodex = enabled('codex');
   const includeOpenBot = enabled('openbot');
@@ -15,8 +17,8 @@ function readDesktopSessions({ enabled = () => true, includeHookPrompts = false,
     ? readClaudeSessions({ includeClaude, includeOpenBot, includeHistory: includeClaude, now, historyMs }) : [];
   const codex = includeCodex || includeOpenBot ? readCodexSessions({ includeCodex, includeOpenBot, now, historyMs }) : [];
   const providers = [...claude, ...codex];
-  const openbot = includeOpenBot ? readOpenBotSessions(providers.filter((s) => s.tool === 'openbot'), undefined, { now, historyMs }) : [];
-  const hooks = readHookSessions(undefined, now, { enabled, includePrompts: includeHookPrompts, historyMs });
+  const openbot = includeOpenBot ? readOpenBotSessions(providers.filter((s) => s.tool === 'openbot'), openBotFile, { now, historyMs }) : [];
+  const hooks = hookDirectory ? readHookSessions(hookDirectory, now, { enabled, includePrompts: includeHookPrompts, historyMs }) : [];
   return [...providers.filter((s) => s.tool !== 'openbot' && enabled(s.tool)), ...openbot, ...hooks].filter((s) => isRecentSession(s, now, historyMs)).sort((a, b) => (
     rank(a) - rank(b) || b.since - a.since
   ));

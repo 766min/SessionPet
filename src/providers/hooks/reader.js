@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { HOOK_PROVIDERS, hookRoot, hookEnabled } = require('./setup');
+const { HOOK_PROVIDERS, hookEnabled } = require('./setup');
 const { isRecentSession, RECENT_HISTORY_MS } = require('../../core/session-policy');
 
 const HOOK_RETENTION_MS = 3 * 60 * 60 * 1000;
@@ -21,7 +21,7 @@ function logDirectory(root, tool) {
   return dir;
 }
 
-function cleanHookLogs({ root = hookRoot(), now = Date.now(), clear = false } = {}) {
+function cleanHookLogs({ root, now = Date.now(), clear = false }) {
   for (const tool of Object.keys(HOOK_PROVIDERS)) {
     const dir = logDirectory(root, tool);
     if (!dir) continue;
@@ -86,7 +86,7 @@ function sessionFromLines(lines, tool, now, { includePrompts = false } = {}) {
   return session;
 }
 
-function readHookSessions(root = hookRoot(), now = Date.now(), {
+function readHookSessions(root, now = Date.now(), {
   enabled = (tool) => hookEnabled(tool, root), includePrompts = false, historyMs = RECENT_HISTORY_MS,
 } = {}) {
   const sessions = [];
