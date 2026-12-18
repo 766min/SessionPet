@@ -53,6 +53,9 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       setIgnoreMouseEvents(value) { this.ignoring = value; }
       showInactive() {}
       loadFile() {}
+      focused = false;
+      isFocused() { return this.focused; }
+      focus() { this.focused = true; }
       isDestroyed() { return false; }
       destroy() {}
     },
@@ -63,7 +66,7 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       settings.animals.openbot = animal;
       connectMessages();
     }
-    ({ refreshPets, resetPositions, pets, settings, homeState, isHomeOpen: () => Boolean(homeWin) });
+    ({ refreshPets, resetPositions, pets, settings, homeState, isHomeOpen: () => Boolean(homeWin), openHome, getHome: () => homeWin });
   `, {
     animal, Date: class extends Date { static now() { return clock.now; } },
     startupHookUpdate,
@@ -801,7 +804,7 @@ function openForBlur(option) {
   const send = pet.win.webContents.send;
   pet.win.webContents.send = (channel, data) => { sent.push({ channel, data }); return send(channel, data); };
   pet.win.ignoring = true;
-  return { ...t, pet, sent, blur: (id = 'a') => t.pets.get(id).win.events.emit('blur') };
+  return { ...t, pet, sent, blur: (id = 'a') => { t.pets.get(id).win.events.emit('blur'); t.flush(); } };
 }
 
 test('losing focus closes the open bubble and sends the closed layout', () => {
@@ -838,6 +841,67 @@ test('with the option off, losing focus leaves bubbles open so several can stay'
   t.blur('b');
   assert.equal(t.pet.open, true);
   assert.equal(t.pets.get('b').open, true);
+});
+
+test('clicking the Home window keeps the open bubble', () => {
+  const t = openForBlur();
+  t.openHome();
+  const home = t.getHome();
+  home.focus();
+  t.blur();
+  assert.equal(t.pet.open, true);
+  assert.equal(t.pet.win.ignoring, true);
+});
+
+test('a bubble kept open for Home closes when Home loses focus to something outside the app', () => {
+  const t = openForBlur();
+  t.pets.get('b').open = true;
+  t.openHome();
+  const home = t.getHome();
+  home.focus();
+  t.blur();
+  home.focused = false;
+  home.events.emit('blur');
+  t.flush();
+  assert.equal(t.pet.open, false);
+  assert.equal(t.pets.get('b').open, false);
+});
+
+test('Home losing focus to a pet window keeps that pet bubble', () => {
+  const t = openForBlur();
+  t.openHome();
+  const home = t.getHome();
+  home.focus();
+  t.blur();
+  home.focused = false;
+  t.pet.win.focused = true;
+  home.events.emit('blur');
+  t.flush();
+  assert.equal(t.pet.open, true);
+});
+
+test('from Home to another pet closes the first bubble and keeps the one that got the focus', () => {
+  const t = openForBlur();
+  t.openHome();
+  const home = t.getHome();
+  home.focus();
+  t.blur();
+  home.focused = false;
+  t.pets.get('b').open = true;
+  t.pets.get('b').win.focused = true;
+  home.events.emit('blur');
+  t.flush();
+  assert.equal(t.pet.open, false);
+  assert.equal(t.pets.get('b').open, true);
+});
+
+test('a pet window removed right after its blur is not touched', () => {
+  const t = openForBlur();
+  t.pet.win.setIgnoreMouseEvents = () => { throw new Error('destroyed window used'); };
+  t.pet.win.isDestroyed = () => true;
+  t.pet.win.events.emit('blur');
+  t.flush();
+  assert.equal(t.pet.open, true);
 });
 
 test('losing focus does nothing for a closed bubble', () => {
