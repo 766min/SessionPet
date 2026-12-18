@@ -20,12 +20,25 @@ function clampToWorkArea(pos, area, scale = DEFAULT_PET_SCALE) {
   };
 }
 
-function basketPosition(area, scale = DEFAULT_PET_SCALE) {
+// Reflect a bottom-right position around the work area's window placement range.
+function mirrorPlacement(pos, area, scale, corner) {
+  const flipX = corner === 'bottom-left' || corner === 'top-left';
+  const flipY = corner === 'top-right' || corner === 'top-left';
+  if (!flipX && !flipY) return pos;
+  const { width, height } = petSize(scale);
+  return {
+    x: flipX ? area.x + Math.max(0, area.width - width) - (pos.x - area.x) : pos.x,
+    y: flipY ? area.y + Math.max(0, area.height - height) - (pos.y - area.y) : pos.y,
+  };
+}
+
+function basketPosition(area, scale = DEFAULT_PET_SCALE, corner) {
   const { width, height, gap } = petSize(scale);
-  return clampToWorkArea({
+  const spot = clampToWorkArea({
     x: area.x + area.width - width - gap,
     y: area.y + area.height - height - gap,
   }, area, scale);
+  return mirrorPlacement(spot, area, scale, corner);
 }
 
 // Keep the bottom-center point (the feet) fixed when the size changes; the caller clamps to the screen.
@@ -109,7 +122,7 @@ function towerSpots(list, towers) {
   return spots;
 }
 
-function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_PET_SCALE, shape = 'row') {
+function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_PET_SCALE, shape = 'row', corner) {
   const basket = basketPosition(area, scale);
   const { slots, towers } = shapeLayout(area, scale, ARRANGE_SHAPES.includes(shape) ? shape : 'row');
   const ordered = [...visible].sort((a, b) => ((priority[a.state] ?? 2) - (priority[b.state] ?? 2)
@@ -133,8 +146,9 @@ function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_P
     break;
   }
   const inside = new Set(kept.map(({ id }) => id));
-  const targets = { ...spots, [basketId]: basket };
+  const targets = Object.fromEntries(Object.entries({ ...spots, [basketId]: basket })
+    .map(([id, spot]) => [id, mirrorPlacement(spot, area, scale, corner)]));
   return { visible: kept, resting: [...resting, ...ordered.filter(({ id }) => !inside.has(id))], targets };
 }
 
-module.exports = { ARRANGE_SHAPES, shapeSlots, PET_WIDTH, PET_HEIGHT, ROW_STEP, DEFAULT_PET_SCALE, petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets };
+module.exports = { ARRANGE_SHAPES, shapeSlots, PET_WIDTH, PET_HEIGHT, ROW_STEP, DEFAULT_PET_SCALE, petSize, rescaleAtFeet, basketPosition, mirrorPlacement, clampToWorkArea, overlaps, arrangePets };

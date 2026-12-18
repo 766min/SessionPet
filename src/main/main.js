@@ -24,7 +24,7 @@ const { cleanHookLogs } = require('../providers/hooks/reader');
 const { isRecentSession, partitionSessions, REST_AFTER_MS } = require('../core/session-policy');
 const { DISPLAY_DEFAULTS, displaySettings } = require('../core/display-settings');
 const {
-  petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets,
+  petSize, rescaleAtFeet, basketPosition, mirrorPlacement, clampToWorkArea, overlaps, arrangePets,
 } = require('../core/pet-placement');
 const { orderDisplays, nextDisplay, mapToArea, referenceOf, resolveReference } = require('../core/display-order');
 
@@ -68,6 +68,7 @@ const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
 let arrangedPositions = {}, appliedArrangeMode = false, appliedArrangeShape = 'row';
+let appliedArrangeCorner = DISPLAY_DEFAULTS.arrangeCorner;
 let startupSkins = new Map();
 let appliedSettings = { ...DISPLAY_DEFAULTS };
 let motionTimer, displayTimer;
@@ -100,7 +101,6 @@ function referenceDisplay() {
   return settings.referenceDisplay ? resolveReference(screen.getAllDisplays(), settings.referenceDisplay, primary) : primary;
 }
 const referenceArea = () => referenceDisplay().workArea;
-const home = () => { const a = referenceArea(), c = cat(); return { x: a.x + a.width - c.width - 40, y: a.y + a.height - c.height - 8 }; };
 
 function clampCat(p, point = { x: Math.round(p.x + cat().width / 2), y: Math.round(p.y + cat().height / 2) }) {
   const a = screen.getDisplayNearestPoint(point).workArea;
@@ -138,19 +138,22 @@ function savedSpot(id) {
 
 function freeSpot(taken) {
   const area = referenceArea();
-  const first = clampToWorkArea(home(), area, settings.petScale);
-  const { height, step } = cat();
+  const scale = settings.petScale;
+  const { width, height, step } = cat();
+  const first = clampToWorkArea({ x: area.x + area.width - width - 40, y: area.y + area.height - height - 8 }, area, scale);
+  const corner = drag ? appliedArrangeCorner : settings.arrangeCorner;
   for (let y = first.y; y >= area.y; y -= height) {
     for (let x = first.x; x >= area.x; x -= step) {
-      const pos = { x, y };
+      const pos = mirrorPlacement({ x, y }, area, scale, corner);
       if (!taken.some((spot) => overlaps(spot, pos, settings.petScale))) return pos;
     }
   }
-  return first;
+  return mirrorPlacement(first, area, scale, corner);
 }
 
 function freePlacement(id, taken, visible = []) {
-  const fallbackBasket = basketPosition(referenceArea(), settings.petScale);
+  const corner = drag ? appliedArrangeCorner : settings.arrangeCorner;
+  const fallbackBasket = basketPosition(referenceArea(), settings.petScale, corner);
   const saved = savedSpot(id);
   const spot = saved && clampCat(saved);
   if (id === BASKET_ID) return spot || fallbackBasket;
@@ -424,18 +427,20 @@ function refreshPets(readSessions) {
     .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
   const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
   const changedMode = settings.arrangeMode !== appliedArrangeMode;
-  const changedShape = settings.arrangeShape !== appliedArrangeShape && appliedArrangeMode;
-  const transition = (changedMode || changedShape) && !drag;
+  const changedLayout = appliedArrangeMode
+    && (settings.arrangeShape !== appliedArrangeShape || settings.arrangeCorner !== appliedArrangeCorner);
+  const transition = (changedMode || changedLayout) && !drag;
   const arranged = transition ? settings.arrangeMode : appliedArrangeMode;
   // Sessions that appear while an arrangement is carried wait for the drop: the home display may still change, and they
   // must not take a place from a pet in the hand before then.
   if (arranged && drag?.group && carriedIds) list = list.filter((s) => carriedIds.has(s.id));
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
-  // a shape picked while a pet is dragged waits for the drop, like the mode
+  // Layout choices made during a drag wait for the drop.
   const shape = drag ? appliedArrangeShape : settings.arrangeShape;
+  const corner = drag ? appliedArrangeCorner : settings.arrangeCorner;
   const { visible, resting, targets } = arranged
-    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale, shape)
+    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale, shape, corner)
     : partition;
   if (targets) saveRow(targets);
   applyWindowSettings();
@@ -522,6 +527,7 @@ function refreshPets(readSessions) {
   }
   appliedArrangeMode = arranged;
   appliedArrangeShape = shape;
+  appliedArrangeCorner = corner;
   const count = (state) => list.filter((s) => s.state === state).length;
   if (tray) tray.setToolTip(`Session Pet · ${count('working')}마리 작업 중 / ${count('waiting') ? `${count('waiting')}마리 기다리는 중 / ` : ''}${count('idle')}마리 쉬는 중`);
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:update', homeState());
