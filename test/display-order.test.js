@@ -433,3 +433,106 @@ test('after F8, a Shift-drag groups the pets and basket of the display they were
   assert.deepEqual({ x: saved.b.x, y: saved.b.y }, { x: before.b.x - 30, y: before.b.y - 20 });
   assert.deepEqual({ x: saved['resting-basket'].x, y: saved['resting-basket'].y }, { x: before.basket.x - 30, y: before.basket.y - 20 });
 });
+
+// ---- Shift-drag in arrange mode ----
+
+function groupDrag(env, id, dx, dy, { refreshMidway } = {}) {
+  const event = { sender: { id: env.pets.get(id).win.webContents.id } };
+  env.electron.ipcMain.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  env.electron.ipcMain.emit('drag-move', event, { x: dx, y: dy });
+  const midway = Object.fromEntries([...env.pets.keys()].map((name) => [name, at(env, name)]));
+  if (refreshMidway) refreshMidway();
+  const held = Object.fromEntries([...env.pets.keys()].map((name) => [name, at(env, name)]));
+  env.electron.ipcMain.emit('drag-end', event, true);
+  env.flush();
+  return { midway, held };
+}
+
+test('arrange mode: a Shift-drag carries the whole arrangement and the basket, and it stands again where it was on the same display', () => {
+  const { env, refresh } = start({ settings: { arrangeMode: true } }, ['a', 'b', 'c'], true);
+  const names = ['a', 'b', 'c', 'resting-basket'];
+  const before = Object.fromEntries(names.map((id) => [id, at(env, id)]));
+  const { midway, held } = groupDrag(env, 'b', -150, -90, { refreshMidway: refresh });
+  for (const id of names) assert.deepEqual(midway[id], { x: before[id].x - 150, y: before[id].y - 90 }, `${id} moves with the hand`);
+  // a poll while the hand holds the arrangement does not pull anyone back
+  for (const id of names) assert.deepEqual(held[id], midway[id], `${id} stays in the hand`);
+  for (const id of names) assert.deepEqual(at(env, id), before[id], `${id} is back in its place`);
+  assert.equal(env.settings.referenceDisplay, undefined, 'the home display did not change');
+  const saved = env.files.get('positions.json') ?? {};
+  for (const id of ['a', 'b', 'c']) assert.equal(saved[id], undefined, `${id} keeps no saved spot of its own`);
+});
+
+test('arrange mode: a Shift-drag dropped on another display makes it the home display and the row stands there', () => {
+  const { env, refresh } = start({ settings: { arrangeMode: true, arrangeShape: 'tower' } }, ['a', 'b', 'c'], true);
+  const { midway } = groupDrag(env, 'b', 1400, -60, { refreshMidway: refresh });
+  for (const id of ['a', 'b', 'c', 'resting-basket']) assert.equal(inside(midway[id], right), true, `${id} is on the next display while held`);
+  assert.deepEqual({ ...env.settings.referenceDisplay }, referenceOf(right));
+  assert.deepEqual(env.files.get('settings.json').referenceDisplay, referenceOf(right));
+  refresh();
+  const basket = at(env, 'resting-basket');
+  assert.equal(basket.x, right.workArea.x + right.workArea.width - 56 - 8);
+  assert.equal(basket.y, right.workArea.y + right.workArea.height - 68 - 8);
+  for (const id of ['a', 'b', 'c']) {
+    assert.equal(inside(at(env, id), right), true, id);
+    assert.equal(at(env, id).x, basket.x, `${id} stands in the tower above the basket`);
+  }
+  // normal drag and F8 keep working afterwards
+  f8(env, 'a');
+  refresh();
+  for (const id of ['a', 'b', 'c']) assert.equal(inside(at(env, id), main), true, `${id} after F8`);
+});
+
+test('arrange mode: a drag without Shift still moves one pet and it goes back on the drop', () => {
+  const { env } = start({ settings: { arrangeMode: true } }, ['a', 'b'], true);
+  const before = { a: at(env, 'a'), b: at(env, 'b') };
+  const event = { sender: { id: env.pets.get('a').win.webContents.id } };
+  env.electron.ipcMain.emit('drag-start', event, { x: 0, y: 0 });
+  env.electron.ipcMain.emit('drag-move', event, { x: -40, y: -40 });
+  assert.deepEqual(at(env, 'a'), { x: before.a.x - 40, y: before.a.y - 40 });
+  assert.deepEqual(at(env, 'b'), before.b);
+  env.electron.ipcMain.emit('drag-end', event, true);
+  env.flush();
+  assert.deepEqual(at(env, 'a'), before.a);
+});
+
+test('arrange mode: one pet alone (no basket) dropped by Shift on another display makes it the home display', () => {
+  const { env, refresh } = start({ settings: { arrangeMode: true } }, ['a']);
+  assert.equal(env.pets.size, 1);
+  groupDrag(env, 'a', 1400, -60);
+  assert.deepEqual({ ...env.settings.referenceDisplay }, referenceOf(right));
+  refresh();
+  assert.equal(inside(at(env, 'a'), right), true);
+});
+
+test('arrange mode: a new session that appears while the arrangement is carried waits for the drop and then joins it on the new home display', () => {
+  const { env } = start({ settings: { arrangeMode: true } }, ['a', 'b']);
+  const list = ['a', 'b', 'c'].map((id) => ({ id, state: 'working', since: env.clock.now, tool: 'openbot' }));
+  const event = { sender: { id: env.pets.get('a').win.webContents.id } };
+  env.electron.ipcMain.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  env.electron.ipcMain.emit('drag-move', event, { x: 1400, y: -60 });
+  env.refreshPets(() => list);
+  env.flush();
+  assert.equal(env.pets.has('c'), false, 'the new pet is not shown on the old display while the hand holds the arrangement');
+  env.electron.ipcMain.emit('drag-end', event, true);
+  env.flush();
+  env.refreshPets(() => list);
+  env.flush();
+  for (const pet of env.pets.values()) pet.win.webContents.emit('did-finish-load');
+  env.flush();
+  for (const id of ['a', 'b', 'c']) assert.equal(inside(at(env, id), right), true, `${id} stands on the home display`);
+});
+
+test('arrange mode: a new session while the arrangement is carried takes no place from a pet in the hand, even when the row is full', () => {
+  const ids = Array.from({ length: 40 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+  const { env } = start({ settings: { arrangeMode: true } }, ids);
+  const before = [...env.pets.keys()].sort();
+  const list = [...ids, 'new'].map((id) => ({ id, state: 'working', since: env.clock.now + (id === 'new' ? 1000 : 0), tool: 'openbot' }));
+  const event = { sender: { id: env.pets.get(before[0]).win.webContents.id } };
+  env.electron.ipcMain.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  env.electron.ipcMain.emit('drag-move', event, { x: -30, y: -30 });
+  env.refreshPets(() => list);
+  env.flush();
+  assert.deepEqual([...env.pets.keys()].sort(), before, 'the same pets stay in the hand');
+  env.electron.ipcMain.emit('drag-end', event, true);
+  env.flush();
+});

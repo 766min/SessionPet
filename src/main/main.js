@@ -63,7 +63,7 @@ const menuPets = new Set(); // pets whose right-click menu is showing: the menu 
 const pets = new Map(); // sessionId -> { win, pos, palette, open, session }
 // settings.animals: the animal the user picked per LLM on the home screen ({ [toolId]: animal })
 let settings = { ...DISPLAY_DEFAULTS, providers: {}, animals: {} }, positions = {}, tray = null, drag = null;
-let arrangedPositions = {}, appliedArrangeMode = false;
+let arrangedPositions = {}, appliedArrangeMode = false, appliedArrangeShape = 'row';
 let startupSkins = new Map();
 let appliedSettings = { ...DISPLAY_DEFAULTS };
 let motionTimer, displayTimer;
@@ -395,6 +395,9 @@ function tick() {
   refreshPets(DEMO ? demoSessions : readDesktopSessions);
 }
 
+// ids of the sessions that were known when the arrangement was picked up
+let carriedIds;
+
 function refreshPets(readSessions) {
   let list;
   const now = Date.now();
@@ -405,12 +408,18 @@ function refreshPets(readSessions) {
     .map((s) => ({ ...s, animal: animalOf(s.tool), toolName: toolName(s.tool) }));
   const byAge = (a, b) => (a.startedAt || a.since || now) - (b.startedAt || b.since || now);
   const changedMode = settings.arrangeMode !== appliedArrangeMode;
-  const transition = changedMode && !drag;
+  const changedShape = settings.arrangeShape !== appliedArrangeShape && appliedArrangeMode;
+  const transition = (changedMode || changedShape) && !drag;
   const arranged = transition ? settings.arrangeMode : appliedArrangeMode;
+  // Sessions that appear while an arrangement is carried wait for the drop: the home display may still change, and they
+  // must not take a place from a pet in the hand before then.
+  if (arranged && drag?.group && carriedIds) list = list.filter((s) => carriedIds.has(s.id));
   const partition = partitionSessions(list, now, (id) =>
     (!transition && pets.get(id)?.open) || drag?.p.id === id, historyMs);
+  // a shape picked while a pet is dragged waits for the drop, like the mode
+  const shape = drag ? appliedArrangeShape : settings.arrangeShape;
   const { visible, resting, targets } = arranged
-    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale)
+    ? arrangePets(partition.visible, partition.resting, referenceArea(), BASKET_ID, drag?.p.id, settings.petScale, shape)
     : partition;
   if (targets) saveRow(targets);
   applyWindowSettings();
@@ -482,7 +491,8 @@ function refreshPets(readSessions) {
     const basket = pets.get(BASKET_ID);
     const yieldCorner = !arranged && existing && basket && existing !== basket
       && firstBasket && overlaps(existing.pos, basket.pos);
-    const target = targets?.[s.id] ?? ((transition || !existing || yieldCorner)
+    // while a group is carried, the arrangement stays where the hand holds it; it stands again on the drop
+    const target = (drag?.group && existing ? null : targets?.[s.id]) ?? ((transition || !existing || yieldCorner)
       ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos), visible)
       : null);
     const pet = existing || createPet(s, target);
@@ -495,6 +505,7 @@ function refreshPets(readSessions) {
     send(pet);
   }
   appliedArrangeMode = arranged;
+  appliedArrangeShape = shape;
   const count = (state) => list.filter((s) => s.state === state).length;
   if (tray) tray.setToolTip(`Session Pet · ${count('working')}마리 작업 중 / ${count('waiting') ? `${count('waiting')}마리 기다리는 중 / ` : ''}${count('idle')}마리 쉬는 중`);
   if (homeWin && !homeWin.isDestroyed()) homeWin.webContents.send('home:update', homeState());
@@ -668,9 +679,12 @@ function connectMessages() {
       }
       if (!DEMO && !SHOT) savePetPlacement(pet);
     },
-    // Shift-drag: the pets on the dragged pet's display move as one; arranged rows keep the normal drag.
+    // Shift-drag: the pets on the dragged pet's display move as one. In arrange mode the whole arrangement moves and,
+    // on the drop, stands again on the home display (the display it was dropped on, if that is another one).
+    // A mode change that waits for the drop is not a group to move.
     startGroup: (held) => {
-      if (appliedArrangeMode || settings.arrangeMode) return null;
+      if (settings.arrangeMode !== appliedArrangeMode) return null;
+      carriedIds = new Set(lastAll.map((s) => s.id));
       const { width, height } = cat();
       const items = [...pets.values()].filter((pet) => pet.ready).map((pet) => {
         const pos = motions.get(pet)?.to ?? pet.pos;
@@ -678,7 +692,8 @@ function connectMessages() {
         return { id: pet.id, pos: { ...pos }, displayId: display.id, area: display.workArea };
       });
       const members = pickMembers(held.id, items);
-      if (members.length < 2) return null;
+      // one arranged pet still carries the arrangement: its drop picks the home display like a bigger group's
+      if (members.length < 2 && !appliedArrangeMode) return null;
       const group = members.map(({ id }) => pets.get(id));
       const startDisplayId = items.find((item) => item.id === held.id).displayId;
       // The display the group may stand on right now: the one under the dragged pet, if the whole group fits there.
@@ -719,7 +734,6 @@ function connectMessages() {
       };
     },
     savePlacements: (list, startDisplayId) => {
-      if (appliedArrangeMode) return;
       // Dropped on another display: the pets now live there (like F8), so rows, new pets and the basket do not go back.
       const { width, height } = cat();
       const target = list[0] && screen.getDisplayNearestPoint({ x: Math.round(list[0].pos.x + width / 2), y: Math.round(list[0].pos.y + height / 2) });
@@ -727,7 +741,8 @@ function connectMessages() {
         settings.referenceDisplay = referenceOf(target);
         if (!DEMO && !SHOT) save(cfgFile(), settings);
       }
-      if (DEMO || SHOT) return;
+      // arranged pets never save their own spots; the finished drag lays them out again
+      if (DEMO || SHOT || appliedArrangeMode) return;
       for (const pet of list) savePetPlacement(pet, pet.pos, false);
       save(posFile(), positions);
     },

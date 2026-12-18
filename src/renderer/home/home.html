@@ -33,7 +33,7 @@
       <section aria-labelledby="h-howto">
         <h2 id="h-howto">사용법</h2>
         <ul class="howto">
-          <li><b>끌기</b>동물을 끌면 한 마리가 움직여요. Shift를 누른 채 끌면 같은 모니터의 동물과 바구니가 함께 움직이고, 옆 모니터로도 넘어가요.</li>
+          <li><b>끌기</b>동물을 끌면 한 마리가 움직여요. Shift를 누른 채 끌면 같은 모니터의 동물과 바구니가 함께 움직이고, 옆 모니터로도 넘어가요. 정렬 모드에서는 놓은 모니터에 다시 정렬돼요.</li>
           <li><b>F8</b>동물이나 바구니를 한 번 누른 뒤 F8을 누르면 다음 모니터로 가요. 다른 앱을 쓰는 중에는 안 먹어요.</li>
           <li><b>말풍선 닫기</b>Esc, ×, 동물 다시 누르기, 또는 다른 곳 누르기로 닫아요. 다른 곳 누르기는 설정 탭에서 끌 수 있어요.</li>
           <li><b>오른쪽 클릭</b>동물을 오른쪽 클릭하면 메뉴(홈 열기, 바구니 열기, 동물 자리 초기화, 끄기)가 나와요.</li>
@@ -123,9 +123,18 @@
         <h2 id="g-layout">배치</h2>
         <ul class="opts">
           <li>
-            <div class="txt"><b id="l-arrangeMode">정렬 모드</b><span id="d-arrangeMode" class="muted">펫이 주 모니터 아래에 한 줄로 서요. 끄면 원래 자리로 돌아가요.</span></div>
+            <div class="txt"><b id="l-arrangeMode">정렬 모드</b><span id="d-arrangeMode" class="muted">펫이 기준 모니터 아래에 모여 서요. 끄면 원래 자리로 돌아가요.</span></div>
             <label class="switch"><input type="checkbox" id="opt-arrangeMode" aria-labelledby="l-arrangeMode" aria-describedby="d-arrangeMode"><i></i></label>
             <p class="item-err" id="e-arrangeMode" role="alert"></p>
+          </li>
+          <li>
+            <div class="txt"><b id="l-arrangeShape">정렬 모양</b><span id="d-arrangeShape" class="muted">정렬 모드에서 서는 모양이에요. 자리가 모자라면 남는 펫은 바구니로 들어가요.</span></div>
+            <div class="seg" role="radiogroup" aria-labelledby="l-arrangeShape" aria-describedby="d-arrangeShape" id="seg-arrangeShape">
+              <label><input type="radio" name="arrangeShape" value="row"><span>한 줄</span></label>
+              <label><input type="radio" name="arrangeShape" value="rows"><span>여러 줄</span></label>
+              <label><input type="radio" name="arrangeShape" value="tower"><span>탑</span></label>
+            </div>
+            <p class="item-err" id="e-arrangeShape" role="alert"></p>
           </li>
         </ul>
       </section>

@@ -94,7 +94,7 @@
   }
 
   // ---------- 설정 탭: every change applies at once, there is no save button ----------
-  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, petScale: 100, closeBubbleOnOutside: true, bubbleTextColor: 'auto' };
+  const DEFAULTS = { bubbleOpacity: 88, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, arrangeShape: 'row', petScale: 100, closeBubbleOnOutside: true, bubbleTextColor: 'auto' };
   const TEXT_SCALE = { small: 0.9, normal: 1, large: 1.25 };
   let cur = { ...DEFAULTS };     // the values the app has really saved
   const seq = {};                // newest request per key: an older answer never overwrites a newer choice
@@ -137,6 +137,7 @@
     if (!pending.has('displayHours')) for (const r of document.querySelectorAll('input[name="displayHours"]')) r.checked = Number(r.value) === v.displayHours;
     if (!pending.has('alwaysOnTop')) $('opt-alwaysOnTop').checked = !!v.alwaysOnTop;
     if (!pending.has('arrangeMode')) $('opt-arrangeMode').checked = !!v.arrangeMode;
+    if (!pending.has('arrangeShape')) for (const r of document.querySelectorAll('input[name="arrangeShape"]')) r.checked = r.value === v.arrangeShape;
     if (!pending.has('closeBubbleOnOutside')) $('opt-closeBubbleOnOutside').checked = !!v.closeBubbleOnOutside;
   }
 
@@ -196,6 +197,7 @@
   for (const r of document.querySelectorAll('input[name="displayHours"]')) r.addEventListener('change', () => change('displayHours', Number(r.value)));
   $('opt-alwaysOnTop').addEventListener('change', (e) => change('alwaysOnTop', e.target.checked));
   $('opt-arrangeMode').addEventListener('change', (e) => change('arrangeMode', e.target.checked));
+  for (const r of document.querySelectorAll('input[name="arrangeShape"]')) r.addEventListener('change', () => change('arrangeShape', r.value));
   $('opt-closeBubbleOnOutside').addEventListener('change', (e) => change('closeBubbleOnOutside', e.target.checked));
 
   // ---------- tabs ----------
