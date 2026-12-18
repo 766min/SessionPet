@@ -176,7 +176,7 @@ test('the shape is wired through main and the home screen', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
-  assert.match(read('src/main/main.js'), /arrangePets\(.*settings\.petScale, shape\)/);
+  assert.match(read('src/main/main.js'), /arrangePets\(.*settings\.petScale, shape, corner\)/);
   assert.match(read('src/renderer/home/home.html'), /name="arrangeShape" value="row"[\s\S]*value="rows"[\s\S]*value="tower"/);
   assert.match(read('src/renderer/home/home.js'), /change\('arrangeShape'/);
   assert.match(read('src/renderer/home/home.js'), /arrangeShape: 'row'/);
@@ -264,4 +264,51 @@ test('tower: other tools get their own tower each, and spare spots never send pe
   assert.equal(tower.visible.length, 11, 'free spots were left empty while pets waited in the basket');
   const spots = tower.visible.map((s) => tower.targets[s.id]);
   for (const [index, spot] of spots.entries()) assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 200)));
+});
+
+test('arrangeCorner mirrors each shape across work areas and preserves the bottom-right coordinates', () => {
+  const area = { x: -30, y: 25, width: 320, height: 400 };
+  const list = sessions(5);
+  const expected = {
+    row: [[226, 349], [162, 349], [98, 349], [34, 349], [-30, 349]],
+    rows: [[226, 349], [162, 349], [98, 349], [34, 349], [-30, 349], [162, 273]],
+    tower: [[226, 349], [226, 281], [162, 349], [162, 281], [98, 349], [98, 281]],
+  };
+  for (const shape of SHAPES) {
+    const result = arrangePets(list, [], area, 'basket', undefined, 100, shape, 'bottom-right');
+    assert.deepEqual([result.targets.basket, ...result.visible.map(({ id }) => result.targets[id])]
+      .map(({ x, y }) => [x, y]), expected[shape]);
+  }
+  const areas = [...SCREENS.map(({ w, h }) => ({ x: 0, y: 48, width: w, height: h })),
+    { x: -1216, y: -696, width: 1216, height: 672 }];
+  for (const workArea of areas) for (const scale of [75, 100, 125, 150, 175, 200]) for (const shape of SHAPES) {
+    const pets = mixed(90);
+    const baseline = arrangePets(pets, [], workArea, 'basket', undefined, scale, shape);
+    const { width, height, gap } = petSize(scale);
+    for (const corner of ['bottom-right', 'bottom-left', 'top-right', 'top-left']) {
+      const left = corner.endsWith('left'), top = corner.startsWith('top');
+      const actual = arrangePets(pets, [], workArea, 'basket', undefined, scale, shape, corner);
+      assert.deepEqual(actual.visible, baseline.visible);
+      assert.deepEqual(actual.resting, baseline.resting);
+      assert.deepEqual(actual.targets.basket, {
+        x: workArea.x + (left ? gap : workArea.width - width - gap),
+        y: workArea.y + (top ? gap : workArea.height - height - gap),
+      }, corner);
+      assert.deepEqual(basketPosition(workArea, scale, corner), actual.targets.basket);
+      const spots = Object.entries(actual.targets);
+      for (const [i, [id, spot]] of spots.entries()) {
+        const original = baseline.targets[id];
+        assert.deepEqual(spot, {
+          x: left ? 2 * workArea.x + workArea.width - width - original.x : original.x,
+          y: top ? 2 * workArea.y + workArea.height - height - original.y : original.y,
+        });
+        assert.deepEqual(clampToWorkArea(spot, workArea, scale), spot);
+        assert.ok(spots.slice(i + 1).every(([, other]) => !overlaps(spot, other, scale)));
+        if (shape === 'tower') assert.ok(top
+          ? spot.y + height <= workArea.y + workArea.height / 2
+          : spot.y >= workArea.y + workArea.height / 2);
+      }
+    }
+    assert.deepEqual(arrangePets(pets, [], workArea, 'basket', undefined, scale, shape, 'center'), baseline);
+  }
 });

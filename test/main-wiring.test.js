@@ -557,7 +557,7 @@ test('old settings gain missing defaults and reset only changes display settings
   const oldPositions = { 'resting-basket': { x: 412, y: 187 } };
   const { homeState, files, settings } = loadPetRefresh('chick', oldPositions, 800, { 'settings.json': olderSettings });
   assert.deepEqual({ ...homeState().settings }, {
-    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, arrangeShape: 'row', petScale: 100,
+    bubbleOpacity: 40, textSize: 'normal', alwaysOnTop: true, displayHours: 3, arrangeMode: false, arrangeShape: 'row', arrangeCorner: 'bottom-right', petScale: 100,
     closeBubbleOnOutside: true, bubbleTextColor: 'auto',
   });
   assert.equal(files.get('settings.json').homeSeen, true);
@@ -1052,4 +1052,79 @@ test('a pet at the edge leaving mid-drag no longer limits the rest of the group'
   t.refreshPets(() => list(['b', 'c']));
   t.ipc.emit('drag-move', event, { x: -150, y: 0 });
   assert.equal(t.pets.get('b').pos.x, 250);
+});
+
+test('Home saves and resets one corner, and rejects invalid choices', () => {
+  const t = loadPetRefresh('chick', {}, 800, { 'settings.json': { arrangeCorner: 'center' } });
+  const get = t.homeHandlers.get('home:get');
+  const set = t.homeHandlers.get('home:set');
+  assert.equal(get().settings.arrangeCorner, 'bottom-right');
+  for (const corner of ['bottom-left', 'top-right', 'top-left', 'bottom-right', 'top-left']) {
+    const result = set({}, 'arrangeCorner', corner);
+    assert.equal(result.error, null);
+    assert.equal(result.settings.arrangeCorner, corner);
+    assert.equal(t.files.get('settings.json').arrangeCorner, corner);
+  }
+  assert.ok(set({}, 'arrangeCorner', 'center').error);
+  assert.equal(t.files.get('settings.json').arrangeCorner, 'top-left');
+  assert.equal(set({}, 'resetSettings', true).settings.arrangeCorner, 'bottom-right');
+  assert.equal(t.files.get('settings.json').arrangeCorner, 'bottom-right');
+});
+
+test('in free mode changing the corner affects new placements and preserves saved placements', () => {
+  const saved = { x: 200, y: 300 };
+  const t = loadPetRefresh('chick', { old: saved }, 800);
+  const session = (id, state = 'working', minutesAgo = 0) =>
+    ({ id, tool: 'openbot', state, since: t.clock.now - minutesAgo * 60_000 });
+  const list = [session('old')];
+  t.setSessions(list);
+  t.refreshPets(() => list);
+  t.homeHandlers.get('home:set')({}, 'arrangeCorner', 'top-left');
+  list.push(session('new'), session('rest', 'idle', 30));
+  t.refreshPets(() => list);
+  const pos = (id) => ({ ...t.pets.get(id).pos });
+  assert.deepEqual(pos('old'), saved);
+  assert.deepEqual(pos('resting-basket'), { x: 8, y: 8 });
+  assert.deepEqual(pos('new'), { x: 104, y: 8 }, 'the basket reserves the first overlapping spot');
+  t.homeHandlers.get('home:set')({}, 'arrangeCorner', 'bottom-left');
+  assert.deepEqual(pos('old'), saved);
+  assert.deepEqual(pos('resting-basket'), { x: 8, y: 8 });
+  assert.deepEqual(pos('new'), { x: 104, y: 8 });
+});
+
+test('an arranged corner follows F8 and Shift-drag, and a corner change waits for the drop', () => {
+  const t = loadShiftDrag({ 'settings.json': { arrangeMode: true, arrangeCorner: 'top-left', arrangeShape: 'tower' } }, 680);
+  const basket = 'resting-basket';
+  assert.deepEqual(t.pos(basket), { x: 8, y: 8 });
+  t.pets.get('a').win.webContents.emit('before-input-event', { preventDefault() {} }, { type: 'keyDown', key: 'F8' });
+  t.flush();
+  assert.equal(t.settings.referenceDisplay.id, 2);
+  assert.deepEqual(t.pos(basket), { x: 1288, y: 8 });
+  t.drag('a', [{ x: -1300, y: 0 }], true, false);
+  const duringDrag = t.pos(basket);
+  t.homeHandlers.get('home:set')({}, 'arrangeCorner', 'bottom-left');
+  t.flush();
+  assert.deepEqual(t.pos(basket), duringDrag);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  t.flush();
+  assert.equal(t.settings.referenceDisplay.id, 1);
+  assert.deepEqual(t.pos(basket), { x: 8, y: 724 });
+});
+
+test('a basket moved alone keeps its free position and selects the display for new pets and arranging', () => {
+  const t = loadShiftDrag();
+  const basket = 'resting-basket';
+  t.homeHandlers.get('home:set')({}, 'arrangeCorner', 'top-left');
+  t.drag(basket, [{ x: 400, y: 0 }], false);
+  const dropped = t.pos(basket);
+  assert.equal(t.settings.referenceDisplay.id, 2);
+  const sessions = [...t.pets.values()].flatMap((pet) => pet.id === basket ? pet.session.resting : [pet.session]);
+  sessions.push({ id: 'new', tool: 'openbot', state: 'working', since: t.clock.now });
+  t.setSessions(sessions);
+  t.refreshPets(() => sessions);
+  assert.deepEqual(t.pos('new'), { x: 1320, y: 8 });
+  assert.deepEqual(t.pos(basket), dropped);
+  t.homeHandlers.get('home:set')({}, 'arrangeMode', true);
+  t.flush();
+  assert.deepEqual(t.pos(basket), { x: 1288, y: 8 });
 });
