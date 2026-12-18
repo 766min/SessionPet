@@ -9,7 +9,8 @@ const { startApp } = require('../src/main/startup');
 const { createHomeSettings } = require('../src/main/home-settings');
 const { registerHomeMessages, registerPetMessages } = require('../src/main/ipc');
 
-function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}, startupHookUpdate) {
+function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFiles = {}, startupHookUpdate,
+  { platform = 'win32', appData = '.', env = {}, readDesktopSessions } = {}) {
   const files = new Map(Object.entries({ 'positions.json': savedPositions, ...initialFiles }));
   const ipc = new EventEmitter();
   const homeHandlers = new Map();
@@ -28,7 +29,7 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
   const electron = {
     app: {
       requestSingleInstanceLock: () => Boolean(startupHookUpdate), whenReady: () => Promise.resolve(),
-      quit() {}, on() {}, getPath: () => '.', getVersion: () => 'test',
+      quit() {}, on() {}, getPath: (name) => name === 'appData' ? appData : '.', getVersion: () => 'test',
     },
     nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
     Tray: class extends EventEmitter {
@@ -66,12 +67,12 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       settings.animals.openbot = animal;
       connectMessages();
     }
-    ({ refreshPets, resetPositions, pets, settings, homeState, isHomeOpen: () => Boolean(homeWin), openHome, getHome: () => homeWin });
+    ({ tick, refreshPets, resetPositions, pets, settings, homeState, isHomeOpen: () => Boolean(homeWin), openHome, getHome: () => homeWin });
   `, {
     animal, Date: class extends Date { static now() { return clock.now; } },
     startupHookUpdate,
     setTimeout: (fn) => timers.push(fn), setInterval() {}, __dirname: dirname(filename),
-    process: { argv: [], env: {}, platform: 'win32' },
+    process: { argv: [], env, platform },
     require: (id) => {
       if (id === 'node:perf_hooks') return { performance: { now: () => clock.now } };
       if (id === 'electron') return electron;
@@ -82,7 +83,7 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
         existsSync: () => true,
       };
       if (id === '../providers') return {
-        readDesktopSessions: () => main.sessions ?? [],
+        readDesktopSessions: readDesktopSessions || (() => main.sessions ?? []),
         readPlanLimits: (_now, { includeCodex }) => ({ codex: includeCodex ? { plan: 'test' } : null }),
       };
       if (id === '../providers/hooks/reader') return { cleanHookLogs() {} };
@@ -98,6 +99,40 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
   return { ...main, ipc, homeHandlers, files, display, screen: electron.screen, flush, clock, started,
     setSessions: (list) => { main.sessions = list; } };
 }
+
+test('Home and session polling use the same OpenBot database under Electron appData', () => {
+  const path = require('node:path');
+  const cases = [
+    { platform: 'darwin', appData: path.join('home', 'Library', 'Application Support'), env: {} },
+    { platform: 'win32', appData: path.join('profile', 'AppData', 'Roaming'),
+      env: { APPDATA: path.join('profile', 'AppData', 'Roaming') } },
+  ];
+  for (const { platform, appData, env } of cases) {
+    let db;
+    const { homeState, tick } = loadPetRefresh('chick', {}, 800, {}, undefined, {
+      platform, appData, env, readDesktopSessions: (options) => { db = options.openBotFile; return []; },
+    });
+    tick();
+    assert.equal(homeState().providers.find((provider) => provider.id === 'openbot').dir, path.join(appData, 'OpenBot'));
+    assert.equal(db, path.join(appData, 'OpenBot', 'openbot.db'));
+  }
+});
+
+test('Home omits Windows hook providers and rejects hook settings outside Windows', () => {
+  for (const platform of ['darwin', 'linux']) {
+    const { homeState, homeHandlers } = loadPetRefresh('chick', {}, 800, {}, undefined, { platform });
+    const state = homeState();
+    assert.deepEqual(Array.from(state.providers, (provider) => provider.id), ['claude-code', 'codex', 'openbot']);
+    assert.equal(state.hooksSupported, false);
+    for (const key of ['provider:grok', 'provider:gemini', 'provider:cursor', 'hookPrompts', 'clearHookLogs']) {
+      assert.match(homeHandlers.get('home:set')({}, key, true).error, /Windows/);
+    }
+  }
+  const { homeState } = loadPetRefresh('chick', {});
+  assert.equal(homeState().hooksSupported, true);
+  assert.deepEqual(Array.from(homeState().providers.filter((provider) => provider.usesHook), (provider) => provider.id),
+    ['grok', 'gemini', 'cursor']);
+});
 
 test('startup opens Home with the hook update warning even after Home has been seen', async () => {
   const { started, homeHandlers, isHomeOpen } = loadPetRefresh('cat', {}, 800, {

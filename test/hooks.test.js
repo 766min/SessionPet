@@ -4,11 +4,53 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execSync } = require('node:child_process');
+const { createRequire } = require('node:module');
+const { runInNewContext } = require('node:vm');
 const { configureHook, configPath, hookEnabled, updateHookScript, setHookPrompts } = require('../src/providers/hooks/setup');
 const { readHookSessions, sessionFromLines, cleanHookLogs } = require('../src/providers/hooks/reader');
 const { RECENT_HISTORY_MS } = require('../src/core/session-policy');
 
+function loadHookSetup(platform, env = {}) {
+  const filename = require.resolve('../src/providers/hooks/setup');
+  const module = { exports: {} };
+  runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    module, require: createRequire(filename), __dirname: path.dirname(filename), process: { platform, env },
+  }, { filename });
+  return module.exports;
+}
+
+test('macOS and Linux refuse hook changes without creating or touching provider settings', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session pet unsupported hooks '));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const root = path.join(home, 'app data', 'hooks');
+  const cursor = configPath('cursor', home);
+  const original = '{"version":1,"hooks":{}}';
+  fs.mkdirSync(path.dirname(cursor), { recursive: true });
+  fs.writeFileSync(cursor, original);
+
+  for (const platform of ['darwin', 'linux']) {
+    const { configureHook } = loadHookSetup(platform);
+    for (const id of ['grok', 'gemini', 'cursor']) {
+      for (const enabled of [true, false]) {
+        assert.throws(() => configureHook(id, enabled, { home, root }), /Windows/);
+      }
+    }
+  }
+  assert.equal(fs.readFileSync(cursor, 'utf8'), original);
+  for (const id of ['grok', 'gemini']) assert.equal(fs.existsSync(configPath(id, home)), false);
+  assert.equal(fs.existsSync(root), false);
+});
+
+test('hook root uses Electron userData outside Windows and keeps the Windows legacy folder', () => {
+  const local = path.join('profile', 'AppData', 'Local');
+  const userData = path.join('home', 'Library', 'Application Support', 'Session Pet');
+  assert.equal(loadHookSetup('darwin', { LOCALAPPDATA: local }).hookRoot(userData), path.join(userData, 'hooks'));
+  assert.equal(loadHookSetup('win32', { LOCALAPPDATA: local }).hookRoot(userData), path.join(local, 'SessionPet', 'hooks'));
+  assert.equal(loadHookSetup('win32').hookRoot(userData), path.join(os.homedir(), 'SessionPet', 'hooks'));
+});
+
 test('desktop hook setup preserves user settings and avoids duplicate entries', (t) => {
+  const { configureHook } = loadHookSetup('win32');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session pet setup '));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const options = { home, root: path.join(home, 'app data') };

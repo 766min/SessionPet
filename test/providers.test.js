@@ -18,8 +18,8 @@ test('provider switches gate reads and suppress cached Codex limits', () => {
       },
       readCodexLimits: (_now, { includeOpenBot }) => { calls.push(['limits', includeOpenBot]); return limits; },
     },
-    './openbot': { readOpenBotSessions: (sessions) => {
-      calls.push(['openbot', ...sessions.map((s) => s.id)]);
+    './openbot': { readOpenBotSessions: (sessions, file) => {
+      calls.push(['openbot', file, ...sessions.map((s) => s.id)]);
       return [{ ...bot, id: 'channel' }];
     } },
     './hooks/reader': { readHookSessions: (_root, _now, { enabled }) => {
@@ -31,7 +31,10 @@ test('provider switches gate reads and suppress cached Codex limits', () => {
   const module = { exports: {} };
   runInNewContext(readFileSync(filename, 'utf8'), { module, require: (id) => mocks[id] }, { filename });
   const { readDesktopSessions, readPlanLimits } = module.exports;
-  const read = (...tools) => Array.from(readDesktopSessions({ enabled: (tool) => tools.includes(tool), now: 10, historyMs: 3_600_000 }), (s) => s.id);
+  const openBotFile = 'appData/OpenBot/openbot.db';
+  const read = (...tools) => Array.from(readDesktopSessions({
+    enabled: (tool) => tools.includes(tool), openBotFile, hookDirectory: 'hooks', now: 10, historyMs: 3_600_000,
+  }), (s) => s.id);
 
   assert.deepEqual(read(), []);
   assert.deepEqual(calls, []);
@@ -40,7 +43,7 @@ test('provider switches gate reads and suppress cached Codex limits', () => {
   assert.deepEqual(read('openbot'), ['channel']);
   assert.deepEqual(calls.splice(0), [
     ['claude', { includeClaude: false, includeOpenBot: true, includeHistory: false, now: 10, historyMs: 3_600_000 }],
-    ['codex', false, true], ['openbot', 'managed'],
+    ['codex', false, true], ['openbot', openBotFile, 'managed'],
   ]);
   assert.deepEqual(read('codex', 'openbot', 'cursor'), ['direct', 'channel']);
   assert.deepEqual(calls.splice(0).map(([id]) => id), ['claude', 'codex', 'openbot', 'cursor']);

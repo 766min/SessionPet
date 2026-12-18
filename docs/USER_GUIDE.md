@@ -41,13 +41,15 @@ Session Pet은 인터넷으로 아무것도 보내지 않아요. 내 컴퓨터�
 |---|---|---|
 | Claude Code | `~/.claude/projects` | 세션 기록 파일을 직접 읽음 |
 | Codex | `~/.codex/sessions` | 세션 기록 파일을 직접 읽음 |
-| OpenBot | `%APPDATA%/OpenBot/openbot.db` | 데이터베이스를 읽기 전용으로 읽음 |
-| Grok Build (터미널) | 그 도구의 설정 파일 | 훅 |
-| Gemini · Antigravity | 그 도구의 설정 파일 | 훅 |
-| Cursor / Grok Build (데스크톱) | 그 도구의 설정 파일 | 훅 |
+| OpenBot (Windows) | `%APPDATA%/OpenBot/openbot.db` | 읽기 전용 |
+| OpenBot (macOS) | `~/Library/Application Support/OpenBot/openbot.db` | 읽기 전용 조회 경로. 실제 DB 위치와 기록 읽기는 Mac에서 미확인 |
+| Grok Build (터미널) | 그 도구의 설정 파일 | Windows 전용 훅 |
+| Gemini · Antigravity | 그 도구의 설정 파일 | Windows 전용 훅 |
+| Cursor / Grok Build (데스크톱) | 그 도구의 설정 파일 | Windows 전용 훅 |
 
 **훅이란?** 그 도구가 일할 때마다 작은 기록을 남기도록 도구 설정에 끼워 넣는 장치예요.
 
+- macOS와 Linux에서는 홈에 훅 카드와 설정이 표시되지 않아요. Session Pet은 이 플랫폼에서 해당 도구의 설정 파일을 수정하지 않아요.
 - 홈에서 카드를 켜면 Session Pet이 그 도구의 사용자 설정에 기록용 스크립트를 추가해요. 기존 설정은 그대로 둬요.
 - 켠 뒤 그 도구에서 새 요청을 보내야 펫이 나타나요. 안 나오면 도구를 다시 시작해요.
 - 카드를 끄면 기록을 멈춰요. 이미 남은 기록은 바로 지우지 않지만, 화면에는 기본 3시간치만 나와요(설정에서 1시간으로 바꿀 수 있어요). 새 기록은 마지막 활동 3시간 뒤 앱이 자동으로 정리하고, 이전 버전 기록은 설정 탭의 **기록 지우기**로 지울 수 있어요. 표시 시간은 화면에 보이는 시간일 뿐 보관 시간이 아니에요.
@@ -57,13 +59,13 @@ Session Pet은 인터넷으로 아무것도 보내지 않아요. 내 컴퓨터�
 
 ### 3-1. LLM을 못 찾을 때
 
-위 표의 폴더와 파일은 **그 도구를 한 번 써야 생겨요.** 설치만 하고 아직 안 썼으면 "찾지 못함"으로 나와요.
+설치한 도구를 한 번 실행하거나 써 본 뒤 홈 창을 다시 열어 보세요.
 
 | AI | 언제 생기나 |
 |---|---|
 | Claude Code | Claude Code로 첫 대화를 하면 `~/.claude/projects`가 생겨요 |
 | Codex | Codex로 첫 대화를 하면 `~/.codex/sessions`가 생겨요 |
-| OpenBot | OpenBot을 처음 실행하면 `%APPDATA%/OpenBot/openbot.db`가 생겨요 |
+| OpenBot | Windows에서는 첫 실행 후 `%APPDATA%/OpenBot/openbot.db`를 찾아요. macOS에서는 위 표의 조회 경로를 쓰며 실제 DB 위치는 미확인이에요. |
 
 **해결 방법**
 
@@ -206,8 +208,8 @@ flowchart TD
 
 - 표시 항목 아래 **미리보기**에서 불투명도, 글자 크기, 글자색을 바로 확인할 수 있어요.
 - **윈도우 시작할 때 켜기**는 설치한 앱에서만 켤 수 있어요.
-- **훅 기록 지우기**: Grok Build, Antigravity, Cursor의 Session Pet 기록만 지워요. 도구의 원본 기록과 설정은 그대로예요.
-- **훅에 요청 내용 저장**은 기본으로 꺼져 있어요. 켜면 새 요청의 앞 400자를 이 PC의 Session Pet 훅 기록에 저장해요.
+- **훅 기록 지우기(Windows)**: Grok Build, Antigravity, Cursor의 Session Pet 기록만 지워요. 도구의 원본 기록과 설정은 그대로예요.
+- **훅에 요청 내용 저장(Windows)**은 기본으로 꺼져 있어요. 켜면 새 요청의 앞 400자를 이 PC의 Session Pet 훅 기록에 저장해요.
 - **동물 자리 초기화**: 모든 동물을 기준 모니터 오른쪽 아래로 모아요.
 - **설정 초기화**(**기본값으로** 버튼): 확인 창에서 **되돌리기**를 누르면 되돌려요.
   - **되돌려요**: 불투명도, 동물 크기, 글자 크기, 글자색, 항상 위, 표시 시간, 정렬과 정렬 모양, 말풍선 닫기 옵션
@@ -217,8 +219,8 @@ flowchart TD
 
 - Claude Code: `~/.claude/sessions`, `~/.claude/projects`
 - Codex: `~/.codex/sessions`, `~/.codex/session_index.jsonl`
-- OpenBot: `%APPDATA%/OpenBot/openbot.db` (읽기 전용)
+- OpenBot (읽기 전용): Windows는 `%APPDATA%/OpenBot/openbot.db`, macOS는 `~/Library/Application Support/OpenBot/openbot.db`를 조회해요. macOS 실기는 미확인이에요.
 - 각 작업 폴더의 `.git/HEAD` (브랜치 이름만)
-- 훅 도구: `%LOCALAPPDATA%/SessionPet/hooks`
+- 훅 도구 (Windows 전용): `%LOCALAPPDATA%/SessionPet/hooks`
 
 앱 자체 설정(펫 위치, AI별 동물 선택, 설정 탭의 값)은 앱 데이터 폴더에 저장해요.

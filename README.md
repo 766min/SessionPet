@@ -53,7 +53,9 @@ The Home window also has a short **사용법** list (drag, Shift + drag, F8, clo
 
 Open Home again any time by clicking the cat icon in the taskbar tray.
 
-### Connect Grok Build, Antigravity or Cursor
+### Connect Grok Build, Antigravity or Cursor on Windows
+
+These integrations use Windows PowerShell. On macOS and Linux, Home hides the hook cards and settings, and Session Pet does not change the tools' settings.
 
 Turn on the relevant card in **Home**, then send a new request in the tool. Restart the tool if its hooks have not reloaded. Cursor and its successor, Grok Build desktop, share one card. The Grok Build terminal has a separate card. The Gemini card covers Google Antigravity App and IDE, which share hook settings with Antigravity CLI. Consumer Grok and Gemini chat are outside these integrations.
 
@@ -99,9 +101,10 @@ Session Pet keeps session data on your computer. It sends nothing over the netwo
 |---|---|
 | Claude Code | `~/.claude/sessions`, `~/.claude/projects` |
 | Codex | `~/.codex/sessions`, `~/.codex/session_index.jsonl` |
-| OpenBot | `%APPDATA%/OpenBot/openbot.db` (read-only) |
+| OpenBot on Windows | `%APPDATA%/OpenBot/openbot.db` (read-only) |
+| OpenBot on macOS | Session Pet looks for `~/Library/Application Support/OpenBot/openbot.db` (read-only). The database location and session reading are unverified on a Mac. |
 | Claude Code, Codex, OpenBot | `.git/HEAD` of each session's folder, for the branch name |
-| Grok Build, Antigravity, Cursor | Hook records in `%LOCALAPPDATA%/SessionPet/hooks` |
+| Grok Build, Antigravity, Cursor | Windows only. Hook records in `%LOCALAPPDATA%/SessionPet/hooks`. |
 
 Turning on a hook-based card adds a local PowerShell handler to that tool's user settings while keeping existing hook entries. By default the handler records only what the pet needs: session IDs, state and timestamps. The first 400 characters of a new request are stored only if you turn on the request-text option in the settings tab. Turning off the card stops recording. The app deletes new records automatically 3 hours after their last activity, and records in the older format can be cleared in the settings tab. The 1 or 3 hour display setting only controls how long a session stays on screen, not how long records stay on disk.
 
