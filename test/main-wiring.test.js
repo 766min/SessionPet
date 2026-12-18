@@ -884,11 +884,17 @@ test('a lone pet with Shift held drags like a normal drag', () => {
   assert.deepEqual(t.pos('c'), { x: 1510, y: 310 });
 });
 
-test('Shift does not group pets while arrange mode is on', () => {
+test('Shift groups pets in arrange mode too, and the drop puts them back on their arranged places without saving spots', () => {
   const t = loadShiftDrag({ 'settings.json': { arrangeMode: true } });
-  const before = { b: t.pos('b'), c: t.pos('c'), basket: t.pos('resting-basket') };
-  t.drag('a', [{ x: 25, y: 10 }], true, false);
-  assert.deepEqual([t.pos('b'), t.pos('c'), t.pos('resting-basket')], [before.b, before.c, before.basket]);
+  const names = ['a', 'b', 'c', 'resting-basket'];
+  const before = Object.fromEntries(names.map((id) => [id, t.pos(id)]));
+  const event = { sender: { id: 'a' } };
+  t.writes.length = 0;
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: true });
+  t.ipc.emit('drag-move', event, { x: -25, y: -10 });
+  for (const id of names) assert.deepEqual(t.pos(id), { x: before[id].x - 25, y: before[id].y - 10 }, id);
+  t.ipc.emit('drag-end', event, true);
+  assert.deepEqual(t.writes.filter((w) => w.a), [], 'arranged pets save no spots of their own');
 });
 
 test('a pet that leaves during a Shift-drag drops out of the group without an error', () => {

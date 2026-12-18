@@ -485,7 +485,8 @@ function refreshPets(readSessions) {
     const basket = pets.get(BASKET_ID);
     const yieldCorner = !arranged && existing && basket && existing !== basket
       && firstBasket && overlaps(existing.pos, basket.pos);
-    const target = targets?.[s.id] ?? ((transition || !existing || yieldCorner)
+    // while a group is carried, the arrangement stays where the hand holds it; it stands again on the drop
+    const target = (drag?.group && existing ? null : targets?.[s.id]) ?? ((transition || !existing || yieldCorner)
       ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos), visible)
       : null);
     const pet = existing || createPet(s, target);
@@ -672,9 +673,11 @@ function connectMessages() {
       }
       if (!DEMO && !SHOT) savePetPlacement(pet);
     },
-    // Shift-drag: the pets on the dragged pet's display move as one; arranged rows keep the normal drag.
+    // Shift-drag: the pets on the dragged pet's display move as one. In arrange mode the whole arrangement moves and,
+    // on the drop, stands again on the home display (the display it was dropped on, if that is another one).
+    // A mode change that waits for the drop is not a group to move.
     startGroup: (held) => {
-      if (appliedArrangeMode || settings.arrangeMode) return null;
+      if (settings.arrangeMode !== appliedArrangeMode) return null;
       const { width, height } = cat();
       const items = [...pets.values()].filter((pet) => pet.ready).map((pet) => {
         const pos = motions.get(pet)?.to ?? pet.pos;
@@ -723,7 +726,6 @@ function connectMessages() {
       };
     },
     savePlacements: (list, startDisplayId) => {
-      if (appliedArrangeMode) return;
       // Dropped on another display: the pets now live there (like F8), so rows, new pets and the basket do not go back.
       const { width, height } = cat();
       const target = list[0] && screen.getDisplayNearestPoint({ x: Math.round(list[0].pos.x + width / 2), y: Math.round(list[0].pos.y + height / 2) });
@@ -731,7 +733,8 @@ function connectMessages() {
         settings.referenceDisplay = referenceOf(target);
         if (!DEMO && !SHOT) save(cfgFile(), settings);
       }
-      if (DEMO || SHOT) return;
+      // arranged pets never save their own spots; the finished drag lays them out again
+      if (DEMO || SHOT || appliedArrangeMode) return;
       for (const pet of list) savePetPlacement(pet, pet.pos, false);
       save(posFile(), positions);
     },
