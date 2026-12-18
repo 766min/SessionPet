@@ -46,16 +46,21 @@ const overlaps = (a, b, scale = DEFAULT_PET_SCALE) => {
 const ARRANGE_SHAPES = Object.freeze(['row', 'rows', 'tower']);
 const MAX_ROWS = 3;
 
-// The spots of one arrange shape, best spot first. Every spot lies inside the work area and none overlap.
+const TOOL_ORDER = ['claude-code', 'codex', 'openbot'];
+const toolRank = (session) => { const at = TOOL_ORDER.indexOf(session.tool); return at < 0 ? TOOL_ORDER.length : at; };
+
+// The geometry of one arrange shape. Every spot lies inside the work area and none overlap.
 // row: one line going left from the basket. rows: that line, then the line above it when full (3 lines at most).
-// tower: a column above the basket; a column never rises above half the work area, the next one starts to its left.
-function shapeSlots(area, scale, shape) {
+// tower: columns above the basket; a column never rises above half the work area, the next one starts to its left.
+// columns lists the tower columns from the basket leftwards (bottom spot first); slots is the flat list, best spot first.
+function shapeLayout(area, scale, shape) {
   const basket = basketPosition(area, scale);
   const { height, gap, step } = petSize(scale);
   const vstep = height + gap;
   const columns = Math.max(0, Math.floor((basket.x - area.x) / step));
   const left = (column) => basket.x - (column + 1) * step;
   const slots = [];
+  let towers = null;
   if (shape === 'rows') {
     const lines = Math.min(MAX_ROWS, Math.floor((basket.y - area.y) / vstep) + 1);
     for (let line = 0; line < lines; line += 1) {
@@ -65,30 +70,64 @@ function shapeSlots(area, scale, shape) {
     const room = Math.floor((basket.y - area.y) / vstep);
     // never fewer than 2 levels (when the screen has room), so a tower is still a tower on a short screen at a big pet size
     const tall = Math.max(1, Math.min(Math.max(2, Math.floor((area.height / 2 + gap) / vstep)), room + 1));
+    towers = [];
     // the basket is the bottom of the first tower, so that tower holds one pet fewer
-    for (let level = 1; level < tall; level += 1) slots.push({ x: basket.x, y: basket.y - level * vstep });
+    towers.push(Array.from({ length: tall - 1 }, (_, i) => ({ x: basket.x, y: basket.y - (i + 1) * vstep })));
     for (let column = 0; column < columns; column += 1) {
-      for (let level = 0; level < tall; level += 1) slots.push({ x: left(column), y: basket.y - level * vstep });
+      towers.push(Array.from({ length: tall }, (_, level) => ({ x: left(column), y: basket.y - level * vstep })));
     }
+    for (const tower of towers) slots.push(...tower);
   } else {
     for (let column = 0; column < columns; column += 1) slots.push({ x: left(column), y: basket.y });
   }
-  return slots;
+  return { slots, towers };
+}
+
+function shapeSlots(area, scale, shape) { return shapeLayout(area, scale, shape).slots; }
+
+// Tower: one tower per tool, in tool order from the basket leftwards. A tool taller than one tower continues in the next
+// tower to its left. Returns the spot of each session, or null when the towers run out.
+function towerSpots(list, towers) {
+  const spots = {};
+  let at = 0;
+  for (let i = 0; i < list.length;) {
+    while (at < towers.length && !towers[at].length) at += 1;
+    if (at >= towers.length) return null;
+    const rank = toolRank(list[i]);
+    let level = 0;
+    while (i < list.length && toolRank(list[i]) === rank) {
+      if (level >= towers[at].length) { at += 1; level = 0; if (at >= towers.length) return null; continue; }
+      spots[list[i].id] = towers[at][level]; level += 1; i += 1;
+    }
+    at += 1;
+  }
+  return spots;
 }
 
 function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_PET_SCALE, shape = 'row') {
   const basket = basketPosition(area, scale);
-  const slots = shapeSlots(area, scale, ARRANGE_SHAPES.includes(shape) ? shape : 'row');
-  const capacity = slots.length;
+  const { slots, towers } = shapeLayout(area, scale, ARRANGE_SHAPES.includes(shape) ? shape : 'row');
   const ordered = [...visible].sort((a, b) => ((priority[a.state] ?? 2) - (priority[b.state] ?? 2)
     || (b.lastActivity ?? b.since) - (a.lastActivity ?? a.since) || a.id.localeCompare(b.id)));
-  const held = ordered.findIndex(({ id }) => id === heldId);
-  // Leave the dragged window alive when a newer session would push it out.
-  if (capacity && held >= capacity) { const [dragged] = ordered.splice(held, 1); ordered.splice(capacity - 1, 0, dragged); }
-  const row = ordered.slice(0, capacity);
-  const targets = Object.fromEntries(row.map(({ id }, index) => [id, slots[index]]));
-  targets[basketId] = basket;
-  return { visible: row, resting: [...resting, ...ordered.slice(capacity)], targets };
+  // Who stays on screen follows the state priority; where they stand follows the tool order (stable inside a tool).
+  const byTool = (list) => list.map((s, n) => [s, n]).sort((a, b) => toolRank(a[0]) - toolRank(b[0]) || a[1] - b[1]).map(([s]) => s);
+  // The first count pets by priority; a dragged pet is never pushed out by a newer session.
+  const keep = (count) => {
+    const head = ordered.slice(0, count);
+    const held = ordered.findIndex(({ id }) => id === heldId);
+    if (held >= count && count) { head[count - 1] = ordered[held]; }
+    return head;
+  };
+  let kept = [], spots = {};
+  for (let count = Math.min(ordered.length, slots.length); count >= 0; count -= 1) {
+    kept = byTool(keep(count));
+    if (towers) { const placed = towerSpots(kept, towers); if (!placed) continue; spots = placed; }
+    else spots = Object.fromEntries(kept.map(({ id }, index) => [id, slots[index]]));
+    break;
+  }
+  const inside = new Set(kept.map(({ id }) => id));
+  const targets = { ...spots, [basketId]: basket };
+  return { visible: kept, resting: [...resting, ...ordered.filter(({ id }) => !inside.has(id))], targets };
 }
 
 module.exports = { ARRANGE_SHAPES, shapeSlots, PET_WIDTH, PET_HEIGHT, ROW_STEP, DEFAULT_PET_SCALE, petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets };

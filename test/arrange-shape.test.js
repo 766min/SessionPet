@@ -8,6 +8,10 @@ const SCREENS = [{ w: 1366, h: 728 }, { w: 1707, h: 960 }, { w: 1920, h: 1040 }]
 const session = (n) => ({ id: `s${String(n).padStart(2, '0')}`, state: ['waiting', 'working', 'idle'][n % 3], since: 0, lastActivity: 1000 - n });
 const sessions = (count) => Array.from({ length: count }, (_, n) => session(n));
 const SHAPES = ['row', 'rows', 'tower'];
+const TOOLS = ['codex', 'openbot', 'claude-code', 'gemini'];
+// mixed tools, all the same state so the tool order alone decides where they stand
+const mixed = (count) => Array.from({ length: count }, (_, n) => ({ id: `m${String(n).padStart(2, '0')}`, tool: TOOLS[n % 4], state: 'working', since: 0, lastActivity: 1000 - n }));
+const toolsOf = (result) => result.visible.map((s) => s.tool);
 
 // the row layout exactly as dev computed it before shapes existed
 function legacyRow(visible, resting, area, basketId, heldId, scale) {
@@ -83,13 +87,13 @@ test('a tower stands above the basket and never rises above half of the work are
 });
 
 test('a tower still rises on a short work area at a big pet size', () => {
-  const area = { x: 0, y: 0, width: 1366, height: 472 };
+  const area = { x: 0, y: 0, width: 911, height: 472 };
   const basket = basketPosition(area, 200);
   const tower = arrangePets(sessions(8), [], area, 'basket', undefined, 200, 'tower');
   const row = arrangePets(sessions(8), [], area, 'basket', undefined, 200, 'row');
   const spots = Object.values(tower.targets);
   assert.ok(spots.some((spot) => spot.y < basket.y), 'some pet stands above the basket row');
-  assert.ok(tower.visible.length > row.visible.length || spots.some((spot) => spot.x === basket.x));
+  assert.ok(tower.visible.length > row.visible.length, 'the 2-level minimum seats more pets than one row');
   for (const [index, spot] of spots.entries()) {
     assert.deepEqual(clampToWorkArea(spot, area, 200), spot);
     assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 200)));
@@ -141,4 +145,74 @@ test('the shape is wired through main and the home screen', () => {
   assert.match(read('src/renderer/home/home.html'), /name="arrangeShape" value="row"[\s\S]*value="rows"[\s\S]*value="tower"/);
   assert.match(read('src/renderer/home/home.js'), /change\('arrangeShape'/);
   assert.match(read('src/renderer/home/home.js'), /arrangeShape: 'row'/);
+});
+
+test('tool order: Claude Code, Codex, OpenBot, then others, in every shape', () => {
+  const area = { x: 0, y: 0, width: 1707, height: 960 };
+  for (const shape of SHAPES) {
+    const result = arrangePets(mixed(12), [], area, 'basket', undefined, 100, shape);
+    const ranks = toolsOf(result).map((t) => ['claude-code', 'codex', 'openbot'].indexOf(t)).map((r) => (r < 0 ? 3 : r));
+    assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b), shape);
+  }
+});
+
+test('row: the first tool stands next to the basket and order inside a tool is kept', () => {
+  const area = { x: 0, y: 0, width: 1707, height: 960 };
+  const result = arrangePets(mixed(8), [], area, 'basket', undefined, 100, 'row');
+  const ids = result.visible.map((s) => s.id);
+  assert.deepEqual(ids, ['m02', 'm06', 'm00', 'm04', 'm01', 'm05', 'm03', 'm07']);
+  const xs = ids.map((id) => result.targets[id].x);
+  assert.deepEqual(xs, [...xs].sort((a, b) => b - a), 'later in the order stands further left');
+});
+
+test('tower: one tower per tool; a tool taller than a tower continues in the next tower to its left', () => {
+  const area = { x: 0, y: 0, width: 1707, height: 472 };
+  const { height, gap } = petSize(100);
+  const list = [
+    ...Array.from({ length: 9 }, (_, n) => ({ id: `c${n}`, tool: 'claude-code', state: 'working', since: 0, lastActivity: 900 - n })),
+    ...Array.from({ length: 2 }, (_, n) => ({ id: `x${n}`, tool: 'codex', state: 'working', since: 0, lastActivity: 500 - n })),
+    { id: 'o0', tool: 'openbot', state: 'working', since: 0, lastActivity: 100 },
+  ];
+  const result = arrangePets(list, [], area, 'basket', undefined, 100, 'tower');
+  assert.equal(result.visible.length, 12);
+  const at = (id) => result.targets[id];
+  const xsOf = (prefix) => [...new Set(Object.keys(result.targets).filter((id) => id.startsWith(prefix)).map((id) => at(id).x))];
+  const claude = xsOf('c');
+  assert.ok(claude.length >= 2, 'nine Claude Code pets need more than one tower');
+  assert.ok(Math.min(...xsOf('x')) < Math.min(...claude), 'Codex stands left of every Claude Code tower');
+  assert.ok(Math.min(...xsOf('o')) < Math.min(...xsOf('x')), 'OpenBot stands left of Codex');
+  for (const x of [...xsOf('x'), ...xsOf('o')]) assert.ok(!claude.includes(x), 'a tower never mixes two tools');
+  const spots = result.visible.map((s) => at(s.id));
+  for (const [index, spot] of spots.entries()) {
+    assert.deepEqual(clampToWorkArea(spot, area, 100), spot);
+    assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 100)));
+  }
+  assert.ok(height + gap > 0);
+});
+
+test('tool order never changes who goes to the basket', () => {
+  for (const { w, h } of SCREENS) {
+    const area = { x: 0, y: 0, width: w, height: h };
+    for (const shape of ['row', 'rows']) {
+      const mixedList = mixed(40);
+      const plain = mixedList.map(({ tool, ...rest }) => rest);
+      const a = arrangePets(mixedList, [], area, 'basket', undefined, 175, shape);
+      const b = arrangePets(plain, [], area, 'basket', undefined, 175, shape);
+      assert.deepEqual(a.visible.map((s) => s.id).sort(), b.visible.map((s) => s.id).sort(), shape);
+      assert.equal(a.resting.length, b.resting.length);
+    }
+  }
+});
+
+test('mixed tools: no overlap and nothing off screen in every shape, screen and size', () => {
+  for (const { w, h } of SCREENS) for (const scale of [100, 175]) for (const count of [8, 15, 25]) for (const shape of SHAPES) {
+    const area = { x: 0, y: 0, width: w, height: h };
+    const result = arrangePets(mixed(count), [], area, 'basket', undefined, scale, shape);
+    const spots = [...result.visible.map((s) => result.targets[s.id]), result.targets.basket];
+    for (const [index, spot] of spots.entries()) {
+      assert.deepEqual(clampToWorkArea(spot, area, scale), spot);
+      assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, scale)), `${shape} ${w} ${scale} ${count}`);
+    }
+    assert.equal(result.visible.length + result.resting.length, count);
+  }
 });
