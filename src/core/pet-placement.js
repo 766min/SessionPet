@@ -2,6 +2,10 @@ const PET_WIDTH = 56;
 const PET_HEIGHT = 68;
 const PET_GAP = 8;
 const ROW_STEP = PET_WIDTH + PET_GAP;
+// Tower only: the drawing is 64px tall at the bottom of a 68px window, and most animals leave 12-20px of empty rows above their ears.
+// 60 puts the heads about 8px (cat) under the feet above; the window overlaps the one above by 8px, which holds only that empty top
+// margin, the feet, and the badge corner. The rabbit (ears reach the top row) is the one that touches, by at most 2px.
+const TOWER_STEP = 60;
 const DEFAULT_PET_SCALE = 100;
 
 // Window, gap and row step at a size in percent; 100 gives the constants above.
@@ -10,6 +14,11 @@ function petSize(scale = DEFAULT_PET_SCALE) {
   const height = Math.round(PET_HEIGHT * scale / 100);
   const gap = Math.round(PET_GAP * scale / 100);
   return { width, height, gap, step: width + gap };
+}
+
+// Vertical distance between the spots of a tower at a size in percent (the other shapes use height + gap).
+function towerStep(scale = DEFAULT_PET_SCALE) {
+  return Math.round(TOWER_STEP * scale / 100);
 }
 
 function clampToWorkArea(pos, area, scale = DEFAULT_PET_SCALE) {
@@ -58,7 +67,7 @@ const toolKey = (session) => (toolRank(session) < TOOL_ORDER.length ? session.to
 function shapeLayout(area, scale, shape) {
   const basket = basketPosition(area, scale);
   const { height, gap, step } = petSize(scale);
-  const vstep = height + gap;
+  const vstep = height + gap, tstep = towerStep(scale);
   const columns = Math.max(0, Math.floor((basket.x - area.x) / step));
   const left = (column) => basket.x - (column + 1) * step;
   const slots = [];
@@ -69,14 +78,14 @@ function shapeLayout(area, scale, shape) {
       for (let column = 0; column < columns; column += 1) slots.push({ x: left(column), y: basket.y - line * vstep });
     }
   } else if (shape === 'tower') {
-    const room = Math.floor((basket.y - area.y) / vstep);
+    const room = Math.floor((basket.y - area.y) / tstep);
     // never fewer than 2 levels (when the screen has room), so a tower is still a tower on a short screen at a big pet size
-    const tall = Math.max(1, Math.min(Math.max(2, Math.floor((area.height / 2 + gap) / vstep)), room + 1));
+    const tall = Math.max(1, Math.min(Math.max(2, Math.floor((area.height / 2 + gap) / tstep)), room + 1));
     towers = [];
     // the basket is the bottom of the first tower, so that tower holds one pet fewer
-    towers.push(Array.from({ length: tall - 1 }, (_, i) => ({ x: basket.x, y: basket.y - (i + 1) * vstep })));
+    towers.push(Array.from({ length: tall - 1 }, (_, i) => ({ x: basket.x, y: basket.y - (i + 1) * tstep })));
     for (let column = 0; column < columns; column += 1) {
-      towers.push(Array.from({ length: tall }, (_, level) => ({ x: left(column), y: basket.y - level * vstep })));
+      towers.push(Array.from({ length: tall }, (_, level) => ({ x: left(column), y: basket.y - level * tstep })));
     }
     for (const tower of towers) slots.push(...tower);
   } else {
@@ -134,4 +143,4 @@ function arrangePets(visible, resting, area, basketId, heldId, scale = DEFAULT_P
   return { visible: kept, resting: [...resting, ...ordered.filter(({ id }) => !inside.has(id))], targets };
 }
 
-module.exports = { ARRANGE_SHAPES, shapeSlots, PET_WIDTH, PET_HEIGHT, ROW_STEP, DEFAULT_PET_SCALE, petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets };
+module.exports = { ARRANGE_SHAPES, TOWER_STEP, towerStep, shapeSlots, PET_WIDTH, PET_HEIGHT, ROW_STEP, DEFAULT_PET_SCALE, petSize, rescaleAtFeet, basketPosition, clampToWorkArea, overlaps, arrangePets };

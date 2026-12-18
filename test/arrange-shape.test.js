@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { arrangePets, basketPosition, clampToWorkArea, overlaps, petSize } = require('../src/core/pet-placement');
+const { arrangePets, basketPosition, clampToWorkArea, overlaps, petSize, towerStep } = require('../src/core/pet-placement');
 const { DISPLAY_DEFAULTS, displaySettings, validDisplaySetting } = require('../src/core/display-settings');
 const { createHomeSettings } = require('../src/main/home-settings');
 
@@ -11,6 +11,10 @@ const SHAPES = ['row', 'rows', 'tower'];
 const TOOLS = ['codex', 'openbot', 'claude-code', 'gemini'];
 // mixed tools, all the same state so the tool order alone decides where they stand
 const mixed = (count) => Array.from({ length: count }, (_, n) => ({ id: `m${String(n).padStart(2, '0')}`, tool: TOOLS[n % 4], state: 'working', since: 0, lastActivity: 1000 - n }));
+// Windows of a tower overlap on purpose (see TOWER_STEP); what must not overlap is the drawing, so a tower is checked by its vertical step.
+const clash = (a, b, scale, shape) => (shape === 'tower'
+  ? Math.abs(a.x - b.x) < petSize(scale).width && Math.abs(a.y - b.y) < towerStep(scale)
+  : overlaps(a, b, scale));
 const toolsOf = (result) => result.visible.map((s) => s.tool);
 
 // the row layout exactly as dev computed it before shapes existed
@@ -37,7 +41,7 @@ for (const { w, h } of SCREENS) for (const scale of [100, 175]) for (const count
     const spots = Object.values(result.targets);
     for (const [index, spot] of spots.entries()) {
       assert.deepEqual(clampToWorkArea(spot, area, scale), spot);
-      assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, scale)), `overlap at ${JSON.stringify(spot)}`);
+      assert.ok(spots.slice(index + 1).every((other) => !clash(spot, other, scale, shape)), `overlap at ${JSON.stringify(spot)}`);
     }
     assert.equal(result.visible.length + result.resting.length, count);
     // a pet only goes to the basket when every spot is taken
@@ -81,8 +85,9 @@ test('a tower stands above the basket and never rises above half of the work are
   const result = arrangePets(sessions(25), [], area, 'basket', undefined, 100, 'tower');
   const spots = result.visible.map((s) => result.targets[s.id]);
   assert.equal(spots[0].x, basket.x);
-  assert.equal(spots[0].y, basket.y - (height + gap));
-  for (const spot of spots) assert.ok(spot.y + height >= area.y + area.height - area.height / 2 - gap - height, 'above the half line');
+  assert.equal(spots[0].y, basket.y - towerStep(100));
+  for (const spot of spots) assert.ok(basket.y - spot.y <= area.height / 2, 'above the half line');
+  assert.equal(Math.max(...spots.map((s) => basket.y - s.y)), 7 * towerStep(100), 'the tower is 8 levels tall at the tighter step (6 at the old one)');
   assert.ok(spots.some((s) => s.x < basket.x), 'the next tower starts to the left');
 });
 
@@ -96,7 +101,7 @@ test('a tower still rises on a short work area at a big pet size', () => {
   assert.ok(tower.visible.length > row.visible.length, 'the 2-level minimum seats more pets than one row');
   for (const [index, spot] of spots.entries()) {
     assert.deepEqual(clampToWorkArea(spot, area, 200), spot);
-    assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 200)));
+    assert.ok(spots.slice(index + 1).every((other) => !clash(spot, other, 200, 'tower')));
   }
 });
 
@@ -185,7 +190,7 @@ test('tower: one tower per tool; a tool taller than a tower continues in the nex
   const spots = result.visible.map((s) => at(s.id));
   for (const [index, spot] of spots.entries()) {
     assert.deepEqual(clampToWorkArea(spot, area, 100), spot);
-    assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 100)));
+    assert.ok(spots.slice(index + 1).every((other) => !clash(spot, other, 100, 'tower')));
   }
   assert.ok(height + gap > 0);
 });
@@ -211,7 +216,7 @@ test('mixed tools: no overlap and nothing off screen in every shape, screen and 
     const spots = [...result.visible.map((s) => result.targets[s.id]), result.targets.basket];
     for (const [index, spot] of spots.entries()) {
       assert.deepEqual(clampToWorkArea(spot, area, scale), spot);
-      assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, scale)), `${shape} ${w} ${scale} ${count}`);
+      assert.ok(spots.slice(index + 1).every((other) => !clash(spot, other, scale, shape)), `${shape} ${w} ${scale} ${count}`);
     }
     assert.equal(result.visible.length + result.resting.length, count);
   }
@@ -228,5 +233,5 @@ test('tower: other tools get their own tower each, and spare spots never send pe
   assert.ok(tower.visible.length >= row.visible.length);
   assert.equal(tower.visible.length, 11, 'free spots were left empty while pets waited in the basket');
   const spots = tower.visible.map((s) => tower.targets[s.id]);
-  for (const [index, spot] of spots.entries()) assert.ok(spots.slice(index + 1).every((other) => !overlaps(spot, other, 200)));
+  for (const [index, spot] of spots.entries()) assert.ok(spots.slice(index + 1).every((other) => !clash(spot, other, 200, 'tower')));
 });
