@@ -18,7 +18,8 @@ const sessions = (delegated) => `
          json_extract(a.agent_json, '$.name') agent,
          json_extract(a.agent_json, '$.hiddenAt') IS NOT NULL hidden,
          EXISTS (SELECT 1 FROM projection_thread_messages m
-          WHERE m.thread_id = t.thread_id AND m.turn_id = v.turn_id AND m.author = 'user') hasUserMessage,
+          WHERE m.thread_id = t.thread_id AND m.turn_id = v.turn_id AND m.author = 'user'
+            AND coalesce(json_extract(m.message_json, '$.source'), 'user') <> 'routine') hasUserMessage,
          json_extract(a.agent_json, '$.workspacePath') workspace,
          (SELECT json_extract(m.message_json, '$.text') FROM projection_thread_messages m
           WHERE m.thread_id = t.thread_id AND m.turn_id = v.turn_id AND m.author = 'user'

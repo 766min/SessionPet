@@ -75,7 +75,7 @@ test('OpenBot owns session identity and activity state even when Codex supplies 
   db.close();
 });
 
-test('agents answering the same channel share one chick', (t) => {
+test('agents answering the same channel share one chick', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-openbot-'));
   const file = path.join(dir, 'openbot.db');
   const db = new DatabaseSync(file);
@@ -138,6 +138,13 @@ test('agents answering the same channel share one chick', (t) => {
   assert.deepEqual(remaining.map(({ id, state }) => ({ id, state })), [
     { id: 'openbot:channel:ch', state: 'working' },
   ]);
+
+  await t.test('a routine-only turn from a hidden agent stays hidden', () => {
+    db.exec(`INSERT INTO projection_thread_messages VALUES
+      ('t3','u3','user',1,NULL,'{"source":"routine","text":"Scheduled run"}')`);
+    assert.deepEqual(readOpenBotSessions([], file).map((s) => s.id), ['openbot:channel:ch']);
+  });
+  db.exec("DELETE FROM projection_thread_messages WHERE turn_id = 'u3'");
 
   // A direct message can have no text, for example if it only carries an attachment.
   db.exec(`INSERT INTO projection_thread_messages VALUES ('t3','u3','user',1,NULL,'{}')`);
