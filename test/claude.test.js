@@ -5,6 +5,44 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { partitionSessions, RECENT_HISTORY_MS } = require('../src/core/session-policy');
 
+test('keeps a Claude pet visible when its process exits before the next history scan', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-handoff-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const modulePath = require.resolve('../src/providers/claude');
+  delete require.cache[modulePath];
+  t.after(() => { delete require.cache[modulePath]; });
+  const { readSessions } = require(modulePath);
+  const sessions = path.join(home, '.claude', 'sessions');
+  const project = path.join(home, '.claude', 'projects', 'work');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+
+  const now = Date.now();
+  const poll = (time) => readSessions({ includeHistory: true, now: time });
+  assert.deepEqual(poll(now), []);
+
+  const activity = now + 1000;
+  const live = path.join(sessions, process.pid + '.json');
+  fs.writeFileSync(live, JSON.stringify({
+    pid: process.pid, sessionId: 'short-turn', cwd: 'work',
+    entrypoint: 'claude-vscode', status: 'busy', statusUpdatedAt: activity,
+  }));
+  fs.writeFileSync(path.join(project, 'short-turn.jsonl'), JSON.stringify({
+    type: 'assistant', cwd: 'work', entrypoint: 'claude-vscode',
+    timestamp: new Date(activity).toISOString(), message: { content: 'Done' },
+  }) + '\n');
+  assert.equal(poll(activity)[0]?.state, 'working');
+  fs.unlinkSync(live);
+
+  const stopped = activity + 1000;
+  const result = partitionSessions(poll(stopped), stopped, () => false);
+  assert.deepEqual(result.visible.map(({ state }) => state), ['idle']);
+  assert.deepEqual(result.resting, []);
+  const restAt = activity + 20 * 60 * 1000;
+  assert.deepEqual(partitionSessions(poll(restAt), restAt, () => false).resting.map(({ id }) => id), ['short-turn']);
+});
+
 test('reads active work from the transcript and keeps parallel tools active until they finish', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-reader-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

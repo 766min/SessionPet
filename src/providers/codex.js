@@ -87,8 +87,21 @@ function apply(st, o, t) {
   }
   if (o.type === 'turn_context') { if (p.model) st.model = p.model; return; }
   if (o.type === 'event_msg') {
-    if (p.type === 'task_started') { st.working = true; st.since = t; st.steps = []; st.note = null; st.cur = { kind: '생각', text: 'Reading the request' }; }
-    else if (p.type === 'task_complete' || p.type === 'turn_aborted') { st.working = false; st.since = t; st.cur = null; if (p.last_agent_message) st.note = short(p.last_agent_message, 240); }
+    if (p.type === 'task_started') {
+      st.working = true;
+      st.since = t;
+      st.completedAt = null;
+      st.steps = [];
+      st.note = null;
+      st.cur = { kind: '생각', text: 'Reading the request' };
+    } else if (p.type === 'task_complete' || p.type === 'turn_aborted') {
+      st.working = false;
+      // Rewritten rollouts can have new event timestamps for completed turns.
+      st.completedAt = Number.isSafeInteger(p.completed_at) && p.completed_at > 0 ? p.completed_at * 1000 : null;
+      st.since = st.completedAt || t;
+      st.cur = null;
+      if (p.last_agent_message) st.note = short(p.last_agent_message, 240);
+    }
     else if (p.type === 'item_completed' && p.item) {
       const it = p.item;
       if (it.type === 'UserMessage') {
@@ -296,7 +309,7 @@ function readCodexSessions({ includeCodex = true, includeOpenBot = true, now = D
       branch: branchOf(st.cwd, now),
       model: st.model || null,
       since: waitingSince || (st.working && !working ? st.lastActivity : st.since) || st.startedAt || mtime,
-      lastActivity: Math.max(st.lastActivity || 0, st.since || 0, mtime),
+      lastActivity: st.completedAt || Math.max(st.lastActivity || 0, st.since || 0, mtime),
       startedAt: st.startedAt,
       activity: working ? (st.cur?.text || 'Thinking') : null,
       prompt: st.prompt || null,

@@ -144,6 +144,29 @@ test('Codex scans and returns only rollouts in the selected display window', (t)
   assert.deepEqual(read(3), ['codex:59', 'codex:61']);
 });
 
+test('uses the actual completion time when a Codex rollout is rewritten', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-rewrite-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  delete require.cache[require.resolve('../src/providers/codex')];
+  const { readCodexSessions } = require('../src/providers/codex');
+  const date = new Date();
+  const now = date.getTime();
+  const dir = path.join(home, '.codex', 'sessions', String(date.getFullYear()),
+    String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'rollout-rewritten.jsonl');
+  const append = (type, payload) => fs.appendFileSync(file, JSON.stringify({
+    timestamp: date.toISOString(), type, payload,
+  }) + '\n');
+  append('session_meta', { id: 'rewritten', cwd: home, originator: 'Codex Desktop' });
+  append('event_msg', { type: 'task_started' });
+  append('event_msg', { type: 'task_complete', completed_at: Math.floor(now / 1000) - 4 * 3600 });
+  assert.deepEqual(readCodexSessions({ now }), []);
+  append('event_msg', { type: 'task_started' });
+  assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+});
+
 for (const scenario of ['resumed', 'outside', 'archived', 'duplicate']) {
   test('Codex handles an extended Windows rollout path: ' + scenario, { skip: process.platform !== 'win32' }, (t) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-path-'));
