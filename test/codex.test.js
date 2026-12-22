@@ -156,6 +156,12 @@ test('uses the actual completion time when a Codex rollout is rewritten', (t) =>
     String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'));
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'rollout-rewritten.jsonl');
+  const statSync = fs.statSync;
+  t.mock.method(fs, 'statSync', (target, ...args) => {
+    const stat = statSync(target, ...args);
+    if (target === file) stat.mtimeMs = stat.ctimeMs = now;
+    return stat;
+  });
   const append = (type, payload) => fs.appendFileSync(file, JSON.stringify({
     timestamp: date.toISOString(), type, payload,
   }) + '\n');

@@ -199,7 +199,11 @@ function read(file, includeCodex, includeOpenBot) {
   const sameFile = st?.stat?.ino === ino && st?.stat?.dev === dev;
   const allowed = (s) => !s.subagent && selected(s, includeCodex, includeOpenBot)
     && (s.id || (includeCodex && includeOpenBot));
-  if (sameFile && st.stat.size === size && st.stat.mtimeMs === mtimeMs && st.stat.ctimeMs === ctimeMs) {
+  const sameStat = sameFile && st.stat.size === size
+    && st.stat.mtimeMs === mtimeMs && st.stat.ctimeMs === ctimeMs;
+  // Several writes can share one filesystem timestamp, especially on Windows.
+  const settled = Date.now() - Math.max(mtimeMs, ctimeMs) >= 2000;
+  if (sameStat && st.statVerified) {
     if (!allowed(st)) return null;
     if (st.fingerprint) return st;
   }
@@ -211,13 +215,14 @@ function read(file, includeCodex, includeOpenBot) {
   else if (!includeCodex || !includeOpenBot) return null;
   fresh.stat = stat;
   if (!allowed(fresh)) {
+    fresh.statVerified = settled;
     files.set(file, fresh);
     return null;
   }
   const fd = fs.openSync(file, 'r');
   try {
     const append = sameFile && st.fingerprint && st.id === fresh.id
-      && st.originator === fresh.originator && size > st.offset
+      && st.originator === fresh.originator && size >= st.offset
       && rolloutFingerprint(fd, st.offset) === st.fingerprint;
     if (!append) {
       st = fresh;
@@ -236,6 +241,7 @@ function read(file, includeCodex, includeOpenBot) {
     }
     st.fingerprint = rolloutFingerprint(fd, st.offset);
     st.stat = count === buf.length ? stat : null;
+    st.statVerified = settled;
     files.set(file, st);
   } finally {
     fs.closeSync(fd);
