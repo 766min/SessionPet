@@ -5,6 +5,7 @@
 // reported as tool "openbot"; the rest as tool "codex".
 // Output uses the same shape as reader.js.
 const fs = require('fs');
+const { createHash } = require('node:crypto');
 const os = require('os');
 const path = require('path');
 
@@ -183,34 +184,63 @@ function selected(state, includeCodex, includeOpenBot) {
   return state.originator === 'openbot' ? includeOpenBot : includeCodex;
 }
 
+function rolloutFingerprint(fd, end) {
+  const start = Math.max(0, end - TAIL);
+  const bytes = Buffer.alloc(end - start);
+  const count = fs.readSync(fd, bytes, 0, bytes.length, start);
+  return createHash('sha256').update(bytes.subarray(0, count)).digest('hex');
+}
+
 function read(file, includeCodex, includeOpenBot) {
   let st = files.get(file);
-  let size;
-  try { size = fs.statSync(file).size; } catch { return null; }
-  if (!st) {
-    st = { file, offset: 0, rest: '', steps: [], working: false, since: 0 };
-    // Classify from the first line before reading the transcript body.
-    const meta = sessionMeta(file, size);
-    if (meta) apply(st, meta, Date.parse(meta.timestamp));
-    else if (!includeCodex || !includeOpenBot) return null;
-    st.offset = Math.max(0, size - TAIL); st.skipFirst = st.offset > 0;
-    files.set(file, st);
+  let stat;
+  try { stat = fs.statSync(file); } catch { return null; }
+  const { size, mtimeMs, ctimeMs, ino, dev } = stat;
+  const sameFile = st?.stat?.ino === ino && st?.stat?.dev === dev;
+  const allowed = (s) => !s.subagent && selected(s, includeCodex, includeOpenBot)
+    && (s.id || (includeCodex && includeOpenBot));
+  if (sameFile && st.stat.size === size && st.stat.mtimeMs === mtimeMs && st.stat.ctimeMs === ctimeMs) {
+    if (!allowed(st)) return null;
+    if (st.fingerprint) return st;
   }
-  if (st.subagent || !selected(st, includeCodex, includeOpenBot)
-    || (!st.id && (!includeCodex || !includeOpenBot))) return null;
-  if (size > st.offset) {
-    const fd = fs.openSync(file, 'r'); const buf = Buffer.alloc(size - st.offset);
-    fs.readSync(fd, buf, 0, buf.length, st.offset); fs.closeSync(fd);
-    st.offset = size;
-    const lines = (st.rest + buf.toString('utf8')).split('\n');
+
+  // Reclassify changed files before reading any transcript data.
+  const meta = sessionMeta(file, size);
+  const fresh = { file, offset: 0, rest: '', steps: [], working: false, since: 0 };
+  if (meta) apply(fresh, meta, Date.parse(meta.timestamp));
+  else if (!includeCodex || !includeOpenBot) return null;
+  fresh.stat = stat;
+  if (!allowed(fresh)) {
+    files.set(file, fresh);
+    return null;
+  }
+  const fd = fs.openSync(file, 'r');
+  try {
+    const append = sameFile && st.fingerprint && st.id === fresh.id
+      && st.originator === fresh.originator && size > st.offset
+      && rolloutFingerprint(fd, st.offset) === st.fingerprint;
+    if (!append) {
+      st = fresh;
+      st.offset = Math.max(0, size - TAIL);
+      st.skipFirst = st.offset > 0;
+    }
+    const buf = Buffer.alloc(size - st.offset);
+    const count = fs.readSync(fd, buf, 0, buf.length, st.offset);
+    st.offset += count;
+    const lines = (st.rest + buf.subarray(0, count).toString('utf8')).split('\n');
     st.rest = lines.pop();
-    if (st.skipFirst) { lines.shift(); st.skipFirst = false; }
+    if (st.skipFirst && lines.length) { lines.shift(); st.skipFirst = false; }
     for (const line of lines) {
       if (!line.trim()) continue;
       try { const o = JSON.parse(line); apply(st, o, Date.parse(o.timestamp) || Date.now()); } catch {}
     }
+    st.fingerprint = rolloutFingerprint(fd, st.offset);
+    st.stat = count === buf.length ? stat : null;
+    files.set(file, st);
+  } finally {
+    fs.closeSync(fd);
   }
-  return st.subagent ? null : st;
+  return allowed(st) ? st : null;
 }
 
 function threadNames() {

@@ -163,8 +163,25 @@ test('uses the actual completion time when a Codex rollout is rewritten', (t) =>
   append('event_msg', { type: 'task_started' });
   append('event_msg', { type: 'task_complete', completed_at: Math.floor(now / 1000) - 4 * 3600 });
   assert.deepEqual(readCodexSessions({ now }), []);
-  append('event_msg', { type: 'task_started' });
+  const header = fs.readFileSync(file, 'utf8').split('\n')[0];
+  const start = JSON.stringify({ timestamp: date.toISOString(), type: 'event_msg', payload: { type: 'task_started' } });
+  fs.writeFileSync(file, header + '\n' + start + '\n');
   assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+
+  const finish = JSON.stringify({
+    timestamp: date.toISOString(), type: 'event_msg',
+    payload: { type: 'task_complete', completed_at: Math.floor(now / 1000) - 4 * 3600 },
+  });
+  const rewrite = (line, bytes) => {
+    const log = [header, line, ''].join('\n');
+    fs.writeFileSync(file, log + ' '.repeat(bytes - Buffer.byteLength(log) - 1) + '\n');
+  };
+  for (const bytes of [2048, 4096]) {
+    rewrite(finish, bytes);
+    assert.deepEqual(readCodexSessions({ now }), []);
+    rewrite(start, bytes);
+    assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+  }
 });
 
 for (const scenario of ['resumed', 'outside', 'archived', 'duplicate']) {
