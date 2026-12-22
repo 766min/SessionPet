@@ -157,9 +157,10 @@ test('uses the actual completion time when a Codex rollout is rewritten', (t) =>
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'rollout-rewritten.jsonl');
   const statSync = fs.statSync;
+  let reportedTime = now;
   t.mock.method(fs, 'statSync', (target, ...args) => {
     const stat = statSync(target, ...args);
-    if (target === file) stat.mtimeMs = stat.ctimeMs = now;
+    if (target === file) stat.mtimeMs = stat.ctimeMs = reportedTime;
     return stat;
   });
   const append = (type, payload) => fs.appendFileSync(file, JSON.stringify({
@@ -188,6 +189,12 @@ test('uses the actual completion time when a Codex rollout is rewritten', (t) =>
     rewrite(start, bytes);
     assert.equal(readCodexSessions({ now })[0]?.state, 'working');
   }
+  // An open writer may leave unchanged file times until its handle closes.
+  reportedTime = now - 60_000;
+  assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+  rewrite(finish, 4096);
+  assert.equal(readCodexSessions({ now: now + 1000 })[0]?.state, 'working');
+  assert.deepEqual(readCodexSessions({ now: now + 15_000 }), []);
 });
 
 for (const scenario of ['resumed', 'outside', 'archived', 'duplicate']) {

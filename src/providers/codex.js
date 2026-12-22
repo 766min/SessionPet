@@ -18,6 +18,7 @@ const { normalizeLimits } = require('../core/usage-limits');
 const { branchOf } = require('./git-branch');
 const STALE_MIN = 20;       // a "working" turn with no log writes for 20 minutes is treated as stopped
 const TAIL = 1024 * 1024;
+const ROLLOUT_RECHECK_MS = 15_000;
 
 const files = new Map();    // file -> state
 let agentNames = {};
@@ -191,7 +192,7 @@ function rolloutFingerprint(fd, end) {
   return createHash('sha256').update(bytes.subarray(0, count)).digest('hex');
 }
 
-function read(file, includeCodex, includeOpenBot) {
+function read(file, includeCodex, includeOpenBot, now) {
   let st = files.get(file);
   let stat;
   try { stat = fs.statSync(file); } catch { return null; }
@@ -202,8 +203,8 @@ function read(file, includeCodex, includeOpenBot) {
   const sameStat = sameFile && st.stat.size === size
     && st.stat.mtimeMs === mtimeMs && st.stat.ctimeMs === ctimeMs;
   // Several writes can share one filesystem timestamp, especially on Windows.
-  const settled = Date.now() - Math.max(mtimeMs, ctimeMs) >= 2000;
-  if (sameStat && st.statVerified) {
+  const settled = now - Math.max(mtimeMs, ctimeMs) >= 2000;
+  if (sameStat && settled && now - st.checkedAt < ROLLOUT_RECHECK_MS) {
     if (!allowed(st)) return null;
     if (st.fingerprint) return st;
   }
@@ -215,7 +216,7 @@ function read(file, includeCodex, includeOpenBot) {
   else if (!includeCodex || !includeOpenBot) return null;
   fresh.stat = stat;
   if (!allowed(fresh)) {
-    fresh.statVerified = settled;
+    fresh.checkedAt = now;
     files.set(file, fresh);
     return null;
   }
@@ -241,7 +242,7 @@ function read(file, includeCodex, includeOpenBot) {
     }
     st.fingerprint = rolloutFingerprint(fd, st.offset);
     st.stat = count === buf.length ? stat : null;
-    st.statVerified = settled;
+    st.checkedAt = now;
     files.set(file, st);
   } finally {
     fs.closeSync(fd);
@@ -326,7 +327,7 @@ function readCodexSessions({ includeCodex = true, includeOpenBot = true, now = D
   const out = [];
   let names;
   for (const [full, mtime] of recentFiles(now, historyMs)) {
-    const st = read(full, includeCodex, includeOpenBot);
+    const st = read(full, includeCodex, includeOpenBot, now);
     if (!st?.id || !selected(st, includeCodex, includeOpenBot)) continue;
     names ??= threadNames();
     const working = st.working && now - (st.lastActivity || mtime) < STALE_MIN * 60000;
