@@ -144,6 +144,59 @@ test('Codex scans and returns only rollouts in the selected display window', (t)
   assert.deepEqual(read(3), ['codex:59', 'codex:61']);
 });
 
+test('uses the actual completion time when a Codex rollout is rewritten', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-rewrite-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  delete require.cache[require.resolve('../src/providers/codex')];
+  const { readCodexSessions } = require('../src/providers/codex');
+  const date = new Date();
+  const now = date.getTime();
+  const dir = path.join(home, '.codex', 'sessions', String(date.getFullYear()),
+    String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0'));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'rollout-rewritten.jsonl');
+  const statSync = fs.statSync;
+  let reportedTime = now;
+  t.mock.method(fs, 'statSync', (target, ...args) => {
+    const stat = statSync(target, ...args);
+    if (target === file) stat.mtimeMs = stat.ctimeMs = reportedTime;
+    return stat;
+  });
+  const append = (type, payload) => fs.appendFileSync(file, JSON.stringify({
+    timestamp: date.toISOString(), type, payload,
+  }) + '\n');
+  append('session_meta', { id: 'rewritten', cwd: home, originator: 'Codex Desktop' });
+  append('event_msg', { type: 'task_started' });
+  append('event_msg', { type: 'task_complete', completed_at: Math.floor(now / 1000) - 4 * 3600 });
+  assert.deepEqual(readCodexSessions({ now }), []);
+  const header = fs.readFileSync(file, 'utf8').split('\n')[0];
+  const start = JSON.stringify({ timestamp: date.toISOString(), type: 'event_msg', payload: { type: 'task_started' } });
+  fs.writeFileSync(file, header + '\n' + start + '\n');
+  assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+
+  const finish = JSON.stringify({
+    timestamp: date.toISOString(), type: 'event_msg',
+    payload: { type: 'task_complete', completed_at: Math.floor(now / 1000) - 4 * 3600 },
+  });
+  const rewrite = (line, bytes) => {
+    const log = [header, line, ''].join('\n');
+    fs.writeFileSync(file, log + ' '.repeat(bytes - Buffer.byteLength(log) - 1) + '\n');
+  };
+  for (const bytes of [2048, 4096]) {
+    rewrite(finish, bytes);
+    assert.deepEqual(readCodexSessions({ now }), []);
+    rewrite(start, bytes);
+    assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+  }
+  // An open writer may leave unchanged file times until its handle closes.
+  reportedTime = now - 60_000;
+  assert.equal(readCodexSessions({ now })[0]?.state, 'working');
+  rewrite(finish, 4096);
+  assert.equal(readCodexSessions({ now: now + 1000 })[0]?.state, 'working');
+  assert.deepEqual(readCodexSessions({ now: now + 15_000 }), []);
+});
+
 for (const scenario of ['resumed', 'outside', 'archived', 'duplicate']) {
   test('Codex handles an extended Windows rollout path: ' + scenario, { skip: process.platform !== 'win32' }, (t) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-codex-path-'));

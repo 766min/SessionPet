@@ -256,9 +256,10 @@ function tokensOf(messages) {
 }
 
 let historyScanAt = 0, history = [];
+let liveHistoryIds = new Set();
 
-function recentTranscripts(now) {
-  if (now - historyScanAt < 30_000) return history;
+function recentTranscripts(now, refresh) {
+  if (!refresh && now - historyScanAt < 30_000) return history;
   historyScanAt = now;
   history = [];
   let projects;
@@ -330,7 +331,11 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     });
   }
   if (includeClaude && includeHistory) {
-    for (const { id, full, mtimeMs } of recentTranscripts(now)) {
+    const currentLiveIds = new Set(out.filter((session) => session.tool === 'claude-code').map(({ id }) => id));
+    // An exited process can leave a transcript newer than the last history scan.
+    const liveSessionEnded = [...liveHistoryIds].some((id) => !currentLiveIds.has(id));
+    liveHistoryIds = currentLiveIds;
+    for (const { id, full, mtimeMs } of recentTranscripts(now, liveSessionEnded)) {
       if (now - mtimeMs >= historyMs || seen.has(id) || managed.has(id)) continue;
       let st;
       try { st = readLog(id, '', full, { skipManaged: !includeOpenBot }); } catch { continue; }
