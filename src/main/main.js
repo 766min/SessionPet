@@ -463,7 +463,7 @@ function refreshPets(readSessions) {
       worn.push(s);
     }
     // A first appearance in the basket also consumes the saved skin.
-    for (const s of list) startupSkins.delete(s.id);
+    for (const s of resting) startupSkins.delete(s.id);
   }
   for (const s of newcomers) {
     if (s.palette) continue;
@@ -521,6 +521,8 @@ function refreshPets(readSessions) {
       ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos), visible)
       : null);
     const pet = existing || createPet(s, target);
+    // Keep the saved skin available through every refresh before the first window.
+    startupSkins.delete(s.id);
     if (existing && target) {
       placePet(pet, target, transition);
       if (!arranged && (!savedSpot(pet.id) || yieldCorner) && !DEMO && !SHOT) savePetPlacement(pet, target);

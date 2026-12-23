@@ -235,6 +235,39 @@ test('startup reserves saved rabbit skins oldest first before filling free skins
   assert.equal(pets.get('savedWhite').palette, 'white');
 });
 
+test('a deferred pet keeps its saved skin ahead of another newcomer', () => {
+  const t = loadPetRefresh('rabbit', {
+    drag: { x: 400, y: 650, animal: 'rabbit', palette: 'spot' },
+    saved: { x: 600, y: 650, animal: 'rabbit', palette: 'white' },
+  });
+  const newSession = (id, offset) => ({
+    id, tool: 'openbot', state: 'working', since: t.clock.now + offset,
+  });
+  const dragged = newSession('drag', 0);
+  t.setSessions([dragged]);
+  t.tick();
+  const win = t.pets.get('drag').win;
+  win.webContents.id = 'drag';
+  win.webContents.emit('did-finish-load');
+  const event = { sender: { id: 'drag' } };
+  t.ipc.emit('drag-start', event, { x: 0, y: 0, shift: false });
+  t.homeHandlers.get('home:set')({}, 'arrangeMode', true);
+
+  const other = newSession('other', -2000);
+  const saved = newSession('saved', -1000);
+  t.setSessions([dragged, saved]);
+  t.tick();
+  assert.equal(t.pets.has('saved'), false);
+  t.setSessions([dragged, other, saved]);
+  t.tick();
+  assert.equal(t.pets.has('other'), false);
+
+  t.ipc.emit('drag-end', event, true);
+  assert.equal(t.pets.get('saved').palette, 'white');
+  assert.equal(t.pets.get('other').palette, 'cream');
+  assert.equal(t.pets.get('drag').palette, 'spot');
+});
+
 test('startup uses the first free rabbit skins for missing or incompatible saved skins', () => {
   const { clock, refreshPets, pets } = loadPetRefresh('rabbit', {
     invalid: { x: 500, y: 650, animal: 'rabbit', palette: 'obsolete' },
