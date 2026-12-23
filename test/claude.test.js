@@ -297,3 +297,41 @@ test('Claude history honors 59 and 61 minutes even while the file scan is cached
   assert.deepEqual(read(1), ['log-59']);
   assert.deepEqual(read(3), ['log-59', 'log-61']);
 });
+
+test('a stale Claude Desktop chat stays in the basket until the conversation resumes', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-desktop-restart-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const modulePath = require.resolve('../src/providers/claude');
+  delete require.cache[modulePath];
+  t.after(() => { delete require.cache[modulePath]; });
+  const { readSessions } = require(modulePath);
+  const sessions = path.join(home, '.claude', 'sessions');
+  const project = path.join(home, '.claude', 'projects', 'work');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+
+  const now = Date.now();
+  const live = path.join(sessions, process.pid + '.json');
+  const log = path.join(project, 'desktop-chat.jsonl');
+  const append = (timestamp) => fs.appendFileSync(log, JSON.stringify({
+    type: 'user', cwd: 'work', entrypoint: 'claude-desktop',
+    timestamp: new Date(timestamp).toISOString(), message: { content: 'Test prompt' },
+  }) + '\n');
+  const status = (state, timestamp) => fs.writeFileSync(live, JSON.stringify({
+    pid: process.pid, sessionId: 'desktop-chat', cwd: 'work', entrypoint: 'claude-desktop',
+    startedAt: now, status: state, statusUpdatedAt: timestamp,
+  }));
+  const poll = (time) => partitionSessions(readSessions({ now: time }), time, () => false);
+
+  append(now - 21 * 60_000);
+  status('busy', now);
+  assert.deepEqual(poll(now).visible, []);
+  assert.deepEqual(poll(now).resting.map(({ id }) => id), ['desktop-chat']);
+
+  status('idle', now + 1000);
+  assert.equal(poll(now + 1000).resting.length, 1);
+  status('busy', now + 2000);
+  append(now + 2000);
+  assert.equal(poll(now + 2000).visible[0]?.state, 'working');
+});

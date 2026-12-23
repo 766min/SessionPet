@@ -1128,3 +1128,30 @@ test('a basket moved alone keeps its free position and selects the display for n
   t.flush();
   assert.deepEqual(t.pos(basket), { x: 1288, y: 8 });
 });
+
+test('Home reports the arrangement in use while the saved mode waits for a pet drag', () => {
+  const t = loadShiftDrag();
+  t.drag('a', [], false, false);
+  const result = t.homeHandlers.get('home:set')({}, 'arrangeMode', true);
+  assert.equal(result.settings.arrangeMode, true);
+  assert.equal(t.files.get('settings.json').arrangeMode, true);
+  assert.equal(result.appliedArrangeMode, false);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  assert.equal(t.homeHandlers.get('home:get')().appliedArrangeMode, true);
+});
+
+test('a new pet waits for an arranged spot when enabling arrangement during a drag', () => {
+  const t = loadShiftDrag();
+  t.drag('a', [], false, false);
+  t.homeHandlers.get('home:set')({}, 'arrangeMode', true);
+  const sessions = [...t.pets.values()].flatMap(({ id, session }) => id === 'resting-basket' ? session.resting : [session]);
+  sessions.push({ id: 'new', tool: 'openbot', state: 'working', since: t.clock.now });
+  t.setSessions(sessions);
+  t.tick();
+  assert.equal(t.pets.has('new'), false);
+  t.ipc.emit('drag-end', { sender: { id: 'a' } }, true);
+  const spot = t.files.get('arranged-positions.json').new;
+  assert.ok(spot);
+  assert.deepEqual(t.pos('new'), { ...spot });
+  assert.equal(t.files.get('positions.json').new, undefined);
+});
