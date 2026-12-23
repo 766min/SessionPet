@@ -463,7 +463,7 @@ function refreshPets(readSessions) {
       worn.push(s);
     }
     // A first appearance in the basket also consumes the saved skin.
-    for (const s of list) startupSkins.delete(s.id);
+    for (const s of resting) startupSkins.delete(s.id);
   }
   for (const s of newcomers) {
     if (s.palette) continue;
@@ -501,6 +501,10 @@ function refreshPets(readSessions) {
   for (const s of visible) {
     // the user picked another animal for this LLM: swap the pet in place, same spot
     const old = pets.get(s.id);
+    const arrangedTarget = targets?.[s.id];
+    const needsWindow = !old || (s.id !== BASKET_ID && old.animal !== s.animal);
+    // A pet that needs a window waits for its arranged spot, including while a drag delays the switch.
+    if (needsWindow && (settings.arrangeMode || arranged) && !arrangedTarget) continue;
     if (old && s.id !== BASKET_ID && old.animal !== s.animal) {
       if (drag?.p === old) drag = null;
       motions.delete(old);
@@ -513,10 +517,12 @@ function refreshPets(readSessions) {
     const yieldCorner = !arranged && existing && basket && existing !== basket
       && firstBasket && overlaps(existing.pos, basket.pos);
     // while a group is carried, the arrangement stays where the hand holds it; it stands again on the drop
-    const target = (drag?.group && existing ? null : targets?.[s.id]) ?? ((transition || !existing || yieldCorner)
+    const target = (drag?.group && existing ? null : arrangedTarget) ?? ((transition || !existing || yieldCorner)
       ? freePlacement(s.id, transition ? taken : [...pets.values()].filter((pet) => pet !== existing).map((pet) => pet.pos), visible)
       : null);
     const pet = existing || createPet(s, target);
+    // Keep the saved skin available through every refresh before the first window.
+    startupSkins.delete(s.id);
     if (existing && target) {
       placePet(pet, target, transition);
       if (!arranged && (!savedSpot(pet.id) || yieldCorner) && !DEMO && !SHOT) savePetPlacement(pet, target);
@@ -561,6 +567,7 @@ function homeState(error = null) {
   return {
     error,
     settings: displaySettings(settings),
+    appliedArrangeMode,
     version: app.getVersion(),
     packaged: app.isPackaged,
     openAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,

@@ -124,7 +124,8 @@
         <ul class="opts">
           <li>
             <div class="txt"><b id="l-arrangeMode">정렬 모드</b><span id="d-arrangeMode" class="muted">펫이 기준 모니터의 정렬 위치 모서리에 모여 서요. 끄면 원래 자리로 돌아가요.</span></div>
-            <label class="switch"><input type="checkbox" id="opt-arrangeMode" aria-labelledby="l-arrangeMode" aria-describedby="d-arrangeMode"><i></i></label>
+            <label class="switch"><input type="checkbox" id="opt-arrangeMode" aria-labelledby="l-arrangeMode" aria-describedby="d-arrangeMode arrangeMode-pending"><i></i></label>
+            <p class="item-err" id="arrangeMode-pending" role="status" hidden>드래그가 끝나면 정렬 모드가 적용돼요.</p>
             <p class="item-err" id="e-arrangeMode" role="alert"></p>
           </li>
           <li>

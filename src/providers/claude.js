@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { StringDecoder } = require('node:string_decoder');
-const { isRecentSession, RECENT_HISTORY_MS } = require('../core/session-policy');
+const { isRecentSession, RECENT_HISTORY_MS, REST_AFTER_MS } = require('../core/session-policy');
 const { branchOf } = require('./git-branch');
 
 const HOME = path.join(os.homedir(), '.claude');
@@ -299,7 +299,11 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     const cachedLog = logs.get(s.sessionId);
     if (skipManaged && (cachedLog?.source?.entrypoint === 'openbot' || cachedLog?.entrypoint === 'openbot')) continue;
     const name = s.nameSource === 'user' ? s.name : null;
-    const working = s.status === 'busy';
+    const startedAt = Number(s.startedAt) || Date.parse(s.startedAt);
+    // Desktop can briefly mark a restarted old chat busy before it has any new conversation activity.
+    const restartingOldChat = s.entrypoint === 'claude-desktop' && st.lastActivity
+      && startedAt - st.lastActivity >= REST_AFTER_MS;
+    const working = s.status === 'busy' && !restartingOldChat;
     // "waiting" = Claude stopped to ask the user something (permission, question, plan approval).
     const waiting = s.status === 'waiting';
     const stamp = s.statusUpdatedAt || s.updatedAt || s.startedAt;

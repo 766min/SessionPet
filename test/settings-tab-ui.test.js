@@ -8,6 +8,11 @@ const html = read('src/renderer/home/home.html');
 const petCss = read('src/renderer/pet/style.css');
 const petJs = read('src/renderer/pet/app.js');
 
+test('the pending arrangement hint is stored as readable Korean', () => {
+  const hint = html.match(/id="arrangeMode-pending"[^>]*>([^<]*)</);
+  assert.equal(hint?.[1], '드래그가 끝나면 정렬 모드가 적용돼요.');
+});
+
 test('settings tab has the four groups in order', () => {
   const at = ['표시', '동작', '배치', '초기화'].map((t) => html.indexOf(`>${t}<`));
   assert.ok(at.every((i) => i > 0), 'every group heading exists');

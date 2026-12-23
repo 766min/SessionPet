@@ -93,6 +93,7 @@
     $('btn-clear-hook-logs').disabled = d.hookControlsDisabled;
     $('hook-error').textContent = d.hookSetupError || '';
     syncSettings(d.settings);
+    paintArrangeMode(d);
   }
 
   // ---------- 설정 탭: every change applies at once, there is no save button ----------
@@ -138,10 +139,17 @@
     }
     if (!pending.has('displayHours')) for (const r of document.querySelectorAll('input[name="displayHours"]')) r.checked = Number(r.value) === v.displayHours;
     if (!pending.has('alwaysOnTop')) $('opt-alwaysOnTop').checked = !!v.alwaysOnTop;
-    if (!pending.has('arrangeMode')) $('opt-arrangeMode').checked = !!v.arrangeMode;
     if (!pending.has('arrangeShape')) for (const r of document.querySelectorAll('input[name="arrangeShape"]')) r.checked = r.value === v.arrangeShape;
     if (!pending.has('arrangeCorner')) for (const r of document.querySelectorAll('input[name="arrangeCorner"]')) r.checked = r.value === v.arrangeCorner;
     if (!pending.has('closeBubbleOnOutside')) $('opt-closeBubbleOnOutside').checked = !!v.closeBubbleOnOutside;
+  }
+
+  function paintArrangeMode(state) {
+    if (!state || pending.has('arrangeMode')) return;
+    const mode = $('opt-arrangeMode');
+    mode.checked = state.appliedArrangeMode;
+    mode.disabled = state.settings.arrangeMode !== state.appliedArrangeMode;
+    $('arrangeMode-pending').hidden = !mode.disabled;
   }
 
   // a failed request returns only { error }: never feed that to render(), or the cards would vanish
@@ -165,6 +173,7 @@
       showError(key, result.error);
       dragging = false;
       paintSettings(result.settings ? { ...DEFAULTS, ...result.settings } : cur);
+      if (key === 'arrangeMode') paintArrangeMode(last);
     } else if (!result.settings) {
       cur = { ...cur, [key]: value };
     }
@@ -285,7 +294,10 @@
   $('btn-quit').addEventListener('click', () => window.home.quit());
   $('btn-close').addEventListener('click', () => window.close());
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dialog.hidden) window.close(); });
-  window.home.onUpdate((d) => { if (!dragging) render(d); });
+  window.home.onUpdate((d) => {
+    if (dragging) paintArrangeMode(d);
+    else render(d);
+  });
   window.home.get().then((data) => {
     render(data);
     if (data.hookSetupError) {
