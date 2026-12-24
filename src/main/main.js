@@ -192,16 +192,25 @@ const sameSpot = (a, b) => a?.x === b?.x && a?.y === b?.y;
 function placePet(pet, target, close = false) {
   if (drag?.p === pet) return;
   const motion = motions.get(pet);
-  if (!close && sameSpot(motion?.to ?? pet.pos, target)) return;
+  const canRecover = process.platform === 'win32' && pet.ready;
+  const minimized = canRecover && pet.win.isMinimized();
+  const recover = minimized || (canRecover && !pet.win.isVisible());
+  if (!target && !recover) return;
+  target ??= motion?.to ?? pet.pos;
+  if (!recover && !close && sameSpot(motion?.to ?? pet.pos, target)) return;
   motions.delete(pet);
   const wasOpen = pet.open;
   pet.open = false;
   if (wasOpen) pet.win.setIgnoreMouseEvents(false);
   const { a } = clampCat(pet.pos);
-  const animate = pet.ready && !sameSpot(pet.pos, target)
+  const animate = !recover && pet.ready && !sameSpot(pet.pos, target)
     && sameSpot(clampToWorkArea(pet.pos, a, settings.petScale), pet.pos) && sameSpot(clampToWorkArea(target, a, settings.petScale), target);
   if (!animate) pet.pos = { x: target.x, y: target.y };
   if (pet.ready) layout(pet);
+  // Windows can restore a minimized window to its previous native bounds.
+  // Reapply the layout in the same turn, without activating the window.
+  if (recover) pet.win.showInactive();
+  if (minimized) layout(pet);
   if (!animate) return;
   motions.set(pet, { from: pet.pos, to: target, at: performance.now() });
   motionTimer ??= setTimeout(movePets, 16);
@@ -350,6 +359,14 @@ function createPet(s, target) {
     event.preventDefault();
     moveToNextDisplay(pet);
   });
+  win.on('closed', () => {
+    // A window closed by Windows is no longer usable. The next refresh can recreate it.
+    if (pets.get(pet.id) !== pet) return;
+    pets.delete(pet.id);
+    motions.delete(pet);
+    if (drag?.p === pet) drag = null;
+    if (pet.id !== BASKET_ID) startupSkins.set(pet.id, { animal: pet.animal, palette: pet.palette });
+  });
   win.on('blur', () => setTimeout(() => closeBubbleOnBlur(pet), 0));
   win.webContents.on('did-finish-load', () => {
     pet.ready = true;
@@ -490,8 +507,8 @@ function refreshPets(readSessions) {
       drag = null;
     }
     motions.delete(pet);
-    pet.win.destroy();
     pets.delete(id);
+    pet.win.destroy();
   }
   // Restore saved placements before new pets take their spots.
   if (!arranged) visible.sort((a, b) => Number(b.id === BASKET_ID) - Number(a.id === BASKET_ID)
@@ -508,8 +525,8 @@ function refreshPets(readSessions) {
     if (old && s.id !== BASKET_ID && old.animal !== s.animal) {
       if (drag?.p === old) drag = null;
       motions.delete(old);
-      old.win.destroy();
       pets.delete(s.id);
+      old.win.destroy();
     }
     const existing = pets.get(s.id);
     // A newly created basket reserves its exact corner before pets are placed.
@@ -523,9 +540,9 @@ function refreshPets(readSessions) {
     const pet = existing || createPet(s, target);
     // Keep the saved skin available through every refresh before the first window.
     startupSkins.delete(s.id);
-    if (existing && target) {
-      placePet(pet, target, transition);
-      if (!arranged && (!savedSpot(pet.id) || yieldCorner) && !DEMO && !SHOT) savePetPlacement(pet, target);
+    if (existing) placePet(pet, target, transition);
+    if (existing && target && !arranged && (!savedSpot(pet.id) || yieldCorner) && !DEMO && !SHOT) {
+      savePetPlacement(pet, target);
     }
     taken.push(target ?? pet.pos);
     pet.session = s;
