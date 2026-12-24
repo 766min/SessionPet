@@ -48,17 +48,31 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       show() {}
       setAlwaysOnTop() {}
       setVisibleOnAllWorkspaces() {}
-      setBounds() {}
+      setBounds(bounds) { if (!this.minimized) this.bounds = bounds; }
       setPosition() {}
       ignoring = false;
       setIgnoreMouseEvents(value) { this.ignoring = value; }
-      showInactive() {}
+      visible = false;
+      minimized = false;
+      isVisible() { return this.visible; }
+      isMinimized() {
+        if (this.destroyed) throw new Error('Object has been destroyed');
+        return this.minimized;
+      }
+      showInactive() {
+        this.visible = true;
+        this.minimized = false;
+        this.shownBounds = this.bounds;
+      }
       loadFile() {}
       focused = false;
       isFocused() { return this.focused; }
       focus() { this.focused = true; }
-      isDestroyed() { return false; }
-      destroy() {}
+      isDestroyed() { return this.destroyed ?? false; }
+      destroy() {
+        this.destroyed = true;
+        this.events.emit('closed');
+      }
     },
   };
   const main = runInNewContext(readFileSync(filename, 'utf8') + `
@@ -472,6 +486,67 @@ test('layout opens upward when there is more room above and keeps the pet in pla
   }
 });
 
+
+test('a minimized basket and a hidden pet reappear at their current placement without focus', () => {
+  const basketId = 'resting-basket';
+  const free = { pet: { x: 200, y: 300 }, [basketId]: { x: 350, y: 400 } };
+  for (const arrangeMode of [false, true]) {
+    const main = loadPetRefresh('chick', free, 800, { 'settings.json': { arrangeMode } });
+    const sessions = [
+      { id: 'pet', tool: 'openbot', state: 'working', since: main.clock.now },
+      { id: 'resting', tool: 'openbot', state: 'idle', since: main.clock.now - 60 * 60_000 },
+    ];
+    const refresh = () => main.refreshPets(() => sessions);
+    refresh();
+    const pet = main.pets.get('pet');
+    const basket = main.pets.get(basketId);
+    refresh();
+    assert.equal(basket.win.isVisible(), false, 'wait for the renderer before the first show');
+    for (const entry of [pet, basket]) entry.win.webContents.emit('did-finish-load');
+    assert.deepEqual([basket.pos.x, basket.pos.y], arrangeMode ? [1216, 724] : [350, 400]);
+    basket.win.minimized = true;
+    basket.win.bounds = { ...basket.win.bounds, x: 0, y: 0 };
+    pet.win.visible = false;
+    delete basket.win.shownBounds;
+    delete pet.win.shownBounds;
+    refresh();
+    for (const entry of [basket, pet]) {
+      assert.equal(main.pets.get(entry.id), entry, 'reuse the existing window');
+      assert.equal(entry.win.isMinimized(), false);
+      assert.equal(entry.win.isVisible(), true);
+      assert.equal(entry.win.isFocused(), false);
+      assert.ok(entry.win.shownBounds);
+      assert.deepEqual([entry.win.bounds.x, entry.win.bounds.y], [entry.pos.x, entry.pos.y]);
+      delete entry.win.shownBounds;
+    }
+    refresh();
+    assert.equal(basket.win.shownBounds, undefined, 'do not re-show a visible window');
+    assert.equal(pet.win.shownBounds, undefined);
+  }
+});
+
+test('a closed pet window is recreated without interrupting the basket refresh', () => {
+  const basketId = 'resting-basket';
+  const saved = { pet: { x: 200, y: 300, animal: 'chick', palette: 'quail' } };
+  const { pets, clock, refreshPets } = loadPetRefresh('chick', saved);
+  const sessions = [
+    { id: 'pet', tool: 'openbot', state: 'working', since: clock.now },
+    { id: 'resting', tool: 'openbot', state: 'idle', since: clock.now - 60 * 60_000 },
+  ];
+  refreshPets(() => sessions);
+  const old = pets.get('pet');
+  const basket = pets.get(basketId);
+  old.win.webContents.emit('did-finish-load');
+  old.win.destroy();
+  refreshPets(() => [...sessions, { ...sessions[1], id: 'another-resting' }]);
+  const pet = pets.get('pet');
+  assert.notEqual(pet, old);
+  assert.equal(pet.win.isDestroyed(), false);
+  assert.equal(pet.palette, 'quail');
+  assert.deepEqual([pet.pos.x, pet.pos.y], [200, 300]);
+  assert.equal(pets.get(basketId), basket);
+  assert.equal(basket.session.resting.length, 2);
+});
 
 test('one display hour is shared by collection, free placement, the basket and Home', () => {
   const main = loadPetRefresh('chick', {});
