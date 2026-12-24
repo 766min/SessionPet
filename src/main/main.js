@@ -359,6 +359,14 @@ function createPet(s, target) {
     event.preventDefault();
     moveToNextDisplay(pet);
   });
+  win.on('closed', () => {
+    // A window closed by Windows is no longer usable. The next refresh can recreate it.
+    if (pets.get(pet.id) !== pet) return;
+    pets.delete(pet.id);
+    motions.delete(pet);
+    if (drag?.p === pet) drag = null;
+    if (pet.id !== BASKET_ID) startupSkins.set(pet.id, { animal: pet.animal, palette: pet.palette });
+  });
   win.on('blur', () => setTimeout(() => closeBubbleOnBlur(pet), 0));
   win.webContents.on('did-finish-load', () => {
     pet.ready = true;
@@ -499,8 +507,8 @@ function refreshPets(readSessions) {
       drag = null;
     }
     motions.delete(pet);
-    pet.win.destroy();
     pets.delete(id);
+    pet.win.destroy();
   }
   // Restore saved placements before new pets take their spots.
   if (!arranged) visible.sort((a, b) => Number(b.id === BASKET_ID) - Number(a.id === BASKET_ID)
@@ -517,8 +525,8 @@ function refreshPets(readSessions) {
     if (old && s.id !== BASKET_ID && old.animal !== s.animal) {
       if (drag?.p === old) drag = null;
       motions.delete(old);
-      old.win.destroy();
       pets.delete(s.id);
+      old.win.destroy();
     }
     const existing = pets.get(s.id);
     // A newly created basket reserves its exact corner before pets are placed.

@@ -55,7 +55,10 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       visible = false;
       minimized = false;
       isVisible() { return this.visible; }
-      isMinimized() { return this.minimized; }
+      isMinimized() {
+        if (this.destroyed) throw new Error('Object has been destroyed');
+        return this.minimized;
+      }
       showInactive() {
         this.visible = true;
         this.minimized = false;
@@ -65,8 +68,11 @@ function loadPetRefresh(animal, savedPositions, workAreaHeight = 800, initialFil
       focused = false;
       isFocused() { return this.focused; }
       focus() { this.focused = true; }
-      isDestroyed() { return false; }
-      destroy() {}
+      isDestroyed() { return this.destroyed ?? false; }
+      destroy() {
+        this.destroyed = true;
+        this.events.emit('closed');
+      }
     },
   };
   const main = runInNewContext(readFileSync(filename, 'utf8') + `
@@ -517,6 +523,29 @@ test('a minimized basket and a hidden pet reappear at their current placement wi
     assert.equal(basket.win.shownBounds, undefined, 'do not re-show a visible window');
     assert.equal(pet.win.shownBounds, undefined);
   }
+});
+
+test('a closed pet window is recreated without interrupting the basket refresh', () => {
+  const basketId = 'resting-basket';
+  const saved = { pet: { x: 200, y: 300, animal: 'chick', palette: 'quail' } };
+  const { pets, clock, refreshPets } = loadPetRefresh('chick', saved);
+  const sessions = [
+    { id: 'pet', tool: 'openbot', state: 'working', since: clock.now },
+    { id: 'resting', tool: 'openbot', state: 'idle', since: clock.now - 60 * 60_000 },
+  ];
+  refreshPets(() => sessions);
+  const old = pets.get('pet');
+  const basket = pets.get(basketId);
+  old.win.webContents.emit('did-finish-load');
+  old.win.destroy();
+  refreshPets(() => [...sessions, { ...sessions[1], id: 'another-resting' }]);
+  const pet = pets.get('pet');
+  assert.notEqual(pet, old);
+  assert.equal(pet.win.isDestroyed(), false);
+  assert.equal(pet.palette, 'quail');
+  assert.deepEqual([pet.pos.x, pet.pos.y], [200, 300]);
+  assert.equal(pets.get(basketId), basket);
+  assert.equal(basket.session.resting.length, 2);
 });
 
 test('one display hour is shared by collection, free placement, the basket and Home', () => {
