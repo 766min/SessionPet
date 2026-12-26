@@ -281,11 +281,81 @@ function recentTranscripts(now, refresh) {
   return history;
 }
 
+function desktopRoots() {
+  const { LOCALAPPDATA, APPDATA } = process.env;
+  return [
+    LOCALAPPDATA && path.join(LOCALAPPDATA, 'Claude-Data', 'claude_pzs8sxrjxfjjc', 'claude-code-sessions'),
+    APPDATA && path.join(APPDATA, 'Claude', 'claude-code-sessions'),
+  ].filter((root) => root && path.isAbsolute(root));
+}
+
+function desktopEntries(dir) {
+  try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+}
+
+function rewindChain({ cliSessionId: current, rewindEdges } = {}) {
+  if (typeof current !== 'string' || !current || !Array.isArray(rewindEdges)) return null;
+  const parents = new Map();
+  for (const edge of rewindEdges) {
+    const { parent, child } = edge || {};
+    if (typeof parent !== 'string' || !parent || typeof child !== 'string' || !child) return null;
+    if (parents.has(child) && parents.get(child) !== parent) return null;
+    parents.set(child, parent);
+  }
+  const previous = new Set();
+  for (let id = parents.get(current); id; id = parents.get(id)) {
+    if (id === current || previous.has(id)) return null;
+    previous.add(id);
+  }
+  return previous.size ? { current, previous } : null;
+}
+
+let desktopMetadata = new Map();
+
+function hiddenRewindIds(roots, displayed) {
+  const previousMetadata = desktopMetadata;
+  desktopMetadata = new Map();
+  const hidden = new Set();
+  for (const root of roots) {
+    // Desktop organizes metadata under an organization and an account directory.
+    const organizations = desktopEntries(root).filter((entry) => entry.isDirectory());
+    for (const organization of organizations) {
+      const orgDir = path.join(root, organization.name);
+      for (const account of desktopEntries(orgDir).filter((entry) => entry.isDirectory())) {
+        const accountDir = path.join(orgDir, account.name);
+        for (const entry of desktopEntries(accountDir)) {
+          if (!entry.isFile() || !/^local_[\w-]+\.json$/.test(entry.name)) continue;
+          const file = path.join(accountDir, entry.name);
+          try {
+            const { mtimeMs, size } = fs.statSync(file);
+            const cached = previousMetadata.get(file);
+            const record = cached?.mtimeMs === mtimeMs && cached.size === size
+              ? cached
+              : { mtimeMs, size, chain: rewindChain(JSON.parse(fs.readFileSync(file, 'utf8')) || {}) };
+            desktopMetadata.set(file, record);
+            if (!record.chain) continue;
+            const { current, previous } = record.chain;
+            if (!displayed.has(current)) continue;
+            // Desktop may advertise the new process before it writes any conversation activity.
+            if (!displayed.get(current)) {
+              if ([...previous].some((id) => displayed.get(id))) hidden.add(current);
+              continue;
+            }
+            for (const id of previous) hidden.add(id);
+          } catch { /* Metadata may be absent or rewritten between polling and reading. */ }
+        }
+      }
+    }
+  }
+  return hidden;
+}
+
 function readSessions({ includeClaude = true, includeOpenBot = false, includeHistory = false, now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
   if (!includeClaude && !includeOpenBot) return [];
   let files = [];
   try { files = fs.readdirSync(SESS_DIR).filter((f) => /^\d+\.json$/.test(f)); } catch {}
   const out = [], seen = new Set(), managed = new Set();
+  const desktopActivity = new Map();
   for (const f of files) {
     let s;
     try { s = JSON.parse(fs.readFileSync(path.join(SESS_DIR, f), 'utf8')); } catch { continue; }
@@ -298,6 +368,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged, entrypoint: s.entrypoint }) || {};
     const cachedLog = logs.get(s.sessionId);
     if (skipManaged && (cachedLog?.source?.entrypoint === 'openbot' || cachedLog?.entrypoint === 'openbot')) continue;
+    if (s.entrypoint === 'claude-desktop') desktopActivity.set(s.sessionId, Boolean(st.lastActivity));
     const name = s.nameSource === 'user' ? s.name : null;
     const startedAt = Number(s.startedAt) || Date.parse(s.startedAt);
     // Desktop can briefly mark a restarted old chat busy before it has any new conversation activity.
@@ -344,6 +415,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
       let st;
       try { st = readLog(id, '', full, { skipManaged: !includeOpenBot }); } catch { continue; }
       if (!st?.cwd || st.entrypoint === 'openbot') continue;
+      if (st.entrypoint === 'claude-desktop') desktopActivity.set(id, Boolean(st.lastActivity));
       const since = st.lastActivity || mtimeMs;
       out.push({ id, tool: 'claude-code', title: short(st.title || st.prompt || path.basename(st.cwd), 40),
         project: path.basename(st.cwd), cwd: st.cwd, state: 'idle', since, lastActivity: since,
@@ -352,9 +424,13 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
       seen.add(id);
     }
   }
+  const recent = out.filter((s) => isRecentSession(s, now, historyMs));
+  const displayed = new Map(recent.filter(({ id }) => desktopActivity.has(id)).map(({ id }) => [id, desktopActivity.get(id)]));
+  const hidden = displayed.size > 1 ? hiddenRewindIds(desktopRoots(), displayed) : new Set();
   // waiting for the user first, then working, then most recently changed
   const rank = { waiting: 0, working: 1, idle: 2 };
-  return out.filter((s) => isRecentSession(s, now, historyMs)).sort((a, b) => (a.state === b.state ? b.since - a.since : rank[a.state] - rank[b.state]));
+  return recent.filter(({ id }) => !(desktopActivity.has(id) && hidden.has(id)))
+    .sort((a, b) => (a.state === b.state ? b.since - a.since : rank[a.state] - rank[b.state]));
 }
 
 module.exports = { readSessions };

@@ -335,3 +335,125 @@ test('a stale Claude Desktop chat stays in the basket until the conversation res
   append(now + 2000);
   assert.equal(poll(now + 2000).visible[0]?.state, 'working');
 });
+
+for (const { name, ids, current, metadata, visible, resting = [] } of [
+  {
+    name: 'a rewind keeps only the current Desktop pet',
+    ids: ['first', 'second'], current: 'second',
+    metadata: { cliSessionId: 'second', rewindEdges: [{ parent: 'first', child: 'second' }] },
+    visible: ['second'],
+  },
+  {
+    name: 'consecutive rewinds remove both earlier Desktop keys, including from the basket',
+    ids: ['first', 'second', 'third'], current: 'third',
+    metadata: { cliSessionId: 'third', rewindEdges: [
+      { parent: 'second', child: 'third' }, { parent: 'first', child: 'second' },
+    ] },
+    visible: ['third'],
+  },
+  {
+    name: 'a rewind preserves an independent Desktop chat with the same title and folder',
+    ids: ['first', 'second', 'other'], current: 'second',
+    metadata: { cliSessionId: 'second', rewindEdges: [{ parent: 'first', child: 'second' }] },
+    visible: ['other', 'second'],
+  },
+  {
+    name: 'missing Desktop metadata preserves recent history',
+    ids: ['first', 'second'], current: 'second',
+    visible: ['first', 'second'],
+  },
+  {
+    name: 'invalid Desktop metadata preserves recent history',
+    ids: ['first', 'second'], current: 'second', metadata: '{',
+    visible: ['first', 'second'],
+  },
+  {
+    name: 'a Desktop rewind still keeps one pet when only transcripts are available',
+    ids: ['first', 'second'],
+    metadata: { cliSessionId: 'second', rewindEdges: [{ parent: 'first', child: 'second' }] },
+    visible: ['second'],
+  },
+  {
+    name: 'an unreadable replacement does not hide the remaining Desktop history',
+    ids: ['first'], metadata: { cliSessionId: 'second', rewindEdges: [{ parent: 'first', child: 'second' }] },
+    visible: ['first'],
+  },
+  {
+    name: 'a replacement process waits for real transcript activity before taking over',
+    ids: ['first'], current: 'second',
+    metadata: { cliSessionId: 'second', rewindEdges: [{ parent: 'first', child: 'second' }] },
+    visible: ['first'],
+  },
+  {
+    name: 'a malformed rewind cycle preserves recent history',
+    ids: ['first', 'second'], current: 'second',
+    metadata: { cliSessionId: 'second', rewindEdges: [
+      { parent: 'first', child: 'second' }, { parent: 'second', child: 'first' },
+    ] },
+    visible: ['first', 'second'],
+  },
+]) {
+  test(name, (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'session-pet-desktop-rewind-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    t.mock.method(os, 'homedir', () => home);
+    const savedLocalAppData = process.env.LOCALAPPDATA;
+    const savedAppData = process.env.APPDATA;
+    t.after(() => {
+      if (savedLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = savedLocalAppData;
+      if (savedAppData === undefined) delete process.env.APPDATA;
+      else process.env.APPDATA = savedAppData;
+    });
+    process.env.LOCALAPPDATA = path.join(home, 'Local');
+    process.env.APPDATA = path.join(home, 'Roaming');
+    const modulePath = require.resolve('../src/providers/claude');
+    delete require.cache[modulePath];
+    t.after(() => { delete require.cache[modulePath]; });
+    const { readSessions } = require(modulePath);
+    const sessions = path.join(home, '.claude', 'sessions');
+    const project = path.join(home, '.claude', 'projects', 'work');
+    const desktop = path.join(process.env.LOCALAPPDATA, 'Claude-Data', 'claude_pzs8sxrjxfjjc', 'claude-code-sessions');
+    const account = path.join(desktop, 'organization', 'account');
+    for (const directory of [sessions, project, account]) fs.mkdirSync(directory, { recursive: true });
+
+    const now = Date.now();
+    const writeTranscript = (id, index) => {
+      const age = ids.length === 3 && current === 'third' && id === 'first' ? 25 * 60_000 : index * 1000;
+      const date = new Date(now - age);
+      const file = path.join(project, id + '.jsonl');
+      fs.writeFileSync(file, [
+        { type: 'user', cwd: 'work', entrypoint: 'claude-desktop', timestamp: date.toISOString(),
+          message: { content: [{ type: 'text', text: 'Test prompt' }] } },
+        { type: 'assistant', timestamp: date.toISOString(), message: {
+          id: id + '-reply', model: 'test-model', usage: { input_tokens: 10 + index, output_tokens: 2 },
+          content: [{ type: 'tool_use', name: 'TodoWrite', input: { todos: [{ content: id, status: 'in_progress' }] } }],
+        } },
+        { type: 'custom-title', customTitle: 'Same title' },
+      ].map((event) => JSON.stringify(event) + '\n').join(''));
+      fs.utimesSync(file, date, date);
+    };
+    ids.forEach(writeTranscript);
+    if (current) fs.writeFileSync(path.join(sessions, process.pid + '.json'), JSON.stringify({
+      pid: process.pid, sessionId: current, cwd: 'work', entrypoint: 'claude-desktop', status: 'busy', startedAt: now,
+    }));
+    if (metadata) fs.writeFileSync(path.join(account, 'local_chat.json'),
+      typeof metadata === 'string' ? metadata : JSON.stringify(metadata));
+
+    const result = readSessions({ includeHistory: true, now });
+    const groups = partitionSessions(result, now, () => false);
+    assert.deepEqual(groups.visible.map(({ id }) => id).sort(), visible);
+    assert.deepEqual(groups.resting.map(({ id }) => id).sort(), resting);
+    assert.ok(result.every(({ title }) => title === 'Same title'));
+    for (const session of result) {
+      assert.deepEqual(session.tokens, { input: 10 + ids.indexOf(session.id), cached: 0, output: 2 });
+      assert.equal(session.progress.current, session.id);
+    }
+    if (current && !ids.includes(current)) {
+      writeTranscript(current, ids.length);
+      const settled = partitionSessions(readSessions({ includeHistory: true, now }), now, () => false);
+      assert.deepEqual(settled.visible.map(({ id }) => id), [current]);
+      assert.deepEqual(settled.resting, []);
+    }
+  });
+}
