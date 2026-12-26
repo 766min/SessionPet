@@ -45,3 +45,56 @@ jobs:
       - run: npm ci
       # Package without an installer to prove the app still bundles; nothing is published
       - run: npx electron-builder --win --dir --publish never
+
+  build-mac:
+    name: build (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:mac
+        env:
+          # Allow ad-hoc signing on PRs. This step receives no signing credentials.
+          CSC_FOR_PULL_REQUEST: 'true'
+      - name: Verify the app inside the DMG
+        shell: bash
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          artifact="dist/SessionPet-${version}-mac-arm64"
+          test -s "$artifact.dmg"
+          test -s "$artifact.zip"
+          mount_point="$(mktemp -d)"
+          hdiutil attach "$artifact.dmg" -readonly -nobrowse -mountpoint "$mount_point"
+          trap 'hdiutil detach "$mount_point"' EXIT
+
+          app="$mount_point/Session Pet.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          signature="$(codesign -dv "$app" 2>&1)"
+          grep -Fx 'Signature=adhoc' <<< "$signature"
+
+          contents="$app/Contents"
+          plist="$contents/Info.plist"
+          agent="$(plutil -extract LSUIElement raw -expect bool "$plist")"
+          executable="$(plutil -extract CFBundleExecutable raw "$plist")"
+          arch="$(lipo -archs "$contents/MacOS/$executable")"
+          test "$agent" = true
+          test "$arch" = arm64
+          printf 'LSUIElement=%s\nArchitecture=%s\n' "$agent" "$arch"
+          stat -f '%N %z bytes' "$artifact.dmg" "$artifact.zip"
+      - name: Upload macOS test build
+        uses: actions/upload-artifact@v7
+        with:
+          name: SessionPet-mac-arm64-adhoc
+          path: |
+            dist/SessionPet-*-mac-arm64.dmg
+            dist/SessionPet-*-mac-arm64.zip
+          if-no-files-found: error
+          retention-days: 30
