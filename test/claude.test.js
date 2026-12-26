@@ -379,6 +379,12 @@ for (const { name, ids, current, metadata, visible, resting = [] } of [
     visible: ['first'],
   },
   {
+    name: 'a replacement process waits for real transcript activity before taking over',
+    ids: ['first'], current: 'second',
+    metadata: { cliSessionId: 'second', rewindEdges: [{ parent: 'first', child: 'second' }] },
+    visible: ['first'],
+  },
+  {
     name: 'a malformed rewind cycle preserves recent history',
     ids: ['first', 'second'], current: 'second',
     metadata: { cliSessionId: 'second', rewindEdges: [
@@ -412,7 +418,7 @@ for (const { name, ids, current, metadata, visible, resting = [] } of [
     for (const directory of [sessions, project, account]) fs.mkdirSync(directory, { recursive: true });
 
     const now = Date.now();
-    for (const [index, id] of ids.entries()) {
+    const writeTranscript = (id, index) => {
       const age = ids.length === 3 && current === 'third' && id === 'first' ? 25 * 60_000 : index * 1000;
       const date = new Date(now - age);
       const file = path.join(project, id + '.jsonl');
@@ -426,7 +432,8 @@ for (const { name, ids, current, metadata, visible, resting = [] } of [
         { type: 'custom-title', customTitle: 'Same title' },
       ].map((event) => JSON.stringify(event) + '\n').join(''));
       fs.utimesSync(file, date, date);
-    }
+    };
+    ids.forEach(writeTranscript);
     if (current) fs.writeFileSync(path.join(sessions, process.pid + '.json'), JSON.stringify({
       pid: process.pid, sessionId: current, cwd: 'work', entrypoint: 'claude-desktop', status: 'busy', startedAt: now,
     }));
@@ -441,6 +448,12 @@ for (const { name, ids, current, metadata, visible, resting = [] } of [
     for (const session of result) {
       assert.deepEqual(session.tokens, { input: 10 + ids.indexOf(session.id), cached: 0, output: 2 });
       assert.equal(session.progress.current, session.id);
+    }
+    if (current && !ids.includes(current)) {
+      writeTranscript(current, ids.length);
+      const settled = partitionSessions(readSessions({ includeHistory: true, now }), now, () => false);
+      assert.deepEqual(settled.visible.map(({ id }) => id), [current]);
+      assert.deepEqual(settled.resting, []);
     }
   });
 }

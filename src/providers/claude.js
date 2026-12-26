@@ -312,10 +312,10 @@ function rewindChain({ cliSessionId: current, rewindEdges } = {}) {
 
 let desktopMetadata = new Map();
 
-function rewoundDesktopIds(roots, displayed) {
+function hiddenRewindIds(roots, displayed) {
   const previousMetadata = desktopMetadata;
   desktopMetadata = new Map();
-  const rewound = new Set();
+  const hidden = new Set();
   for (const root of roots) {
     // Desktop organizes metadata under an organization and an account directory.
     const organizations = desktopEntries(root).filter((entry) => entry.isDirectory());
@@ -333,15 +333,21 @@ function rewoundDesktopIds(roots, displayed) {
               ? cached
               : { mtimeMs, size, chain: rewindChain(JSON.parse(fs.readFileSync(file, 'utf8')) || {}) };
             desktopMetadata.set(file, record);
-            // Keep the older transcript visible if its replacement isn't available yet.
-            if (!record.chain || !displayed.has(record.chain.current)) continue;
-            for (const id of record.chain.previous) rewound.add(id);
+            if (!record.chain) continue;
+            const { current, previous } = record.chain;
+            if (!displayed.has(current)) continue;
+            // Desktop may advertise the new process before it writes any conversation activity.
+            if (!displayed.get(current)) {
+              if ([...previous].some((id) => displayed.get(id))) hidden.add(current);
+              continue;
+            }
+            for (const id of previous) hidden.add(id);
           } catch { /* Metadata may be absent or rewritten between polling and reading. */ }
         }
       }
     }
   }
-  return rewound;
+  return hidden;
 }
 
 function readSessions({ includeClaude = true, includeOpenBot = false, includeHistory = false, now = Date.now(), historyMs = RECENT_HISTORY_MS } = {}) {
@@ -349,7 +355,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
   let files = [];
   try { files = fs.readdirSync(SESS_DIR).filter((f) => /^\d+\.json$/.test(f)); } catch {}
   const out = [], seen = new Set(), managed = new Set();
-  const desktop = new Set();
+  const desktopActivity = new Map();
   for (const f of files) {
     let s;
     try { s = JSON.parse(fs.readFileSync(path.join(SESS_DIR, f), 'utf8')); } catch { continue; }
@@ -362,7 +368,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     const st = readLog(s.sessionId, s.cwd || '', undefined, { skipManaged, entrypoint: s.entrypoint }) || {};
     const cachedLog = logs.get(s.sessionId);
     if (skipManaged && (cachedLog?.source?.entrypoint === 'openbot' || cachedLog?.entrypoint === 'openbot')) continue;
-    if (s.entrypoint === 'claude-desktop') desktop.add(s.sessionId);
+    if (s.entrypoint === 'claude-desktop') desktopActivity.set(s.sessionId, Boolean(st.lastActivity));
     const name = s.nameSource === 'user' ? s.name : null;
     const startedAt = Number(s.startedAt) || Date.parse(s.startedAt);
     // Desktop can briefly mark a restarted old chat busy before it has any new conversation activity.
@@ -409,7 +415,7 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
       let st;
       try { st = readLog(id, '', full, { skipManaged: !includeOpenBot }); } catch { continue; }
       if (!st?.cwd || st.entrypoint === 'openbot') continue;
-      if (st.entrypoint === 'claude-desktop') desktop.add(id);
+      if (st.entrypoint === 'claude-desktop') desktopActivity.set(id, Boolean(st.lastActivity));
       const since = st.lastActivity || mtimeMs;
       out.push({ id, tool: 'claude-code', title: short(st.title || st.prompt || path.basename(st.cwd), 40),
         project: path.basename(st.cwd), cwd: st.cwd, state: 'idle', since, lastActivity: since,
@@ -419,11 +425,11 @@ function readSessions({ includeClaude = true, includeOpenBot = false, includeHis
     }
   }
   const recent = out.filter((s) => isRecentSession(s, now, historyMs));
-  const displayed = new Set(recent.filter(({ id }) => desktop.has(id)).map(({ id }) => id));
-  const rewound = displayed.size > 1 ? rewoundDesktopIds(desktopRoots(), displayed) : new Set();
+  const displayed = new Map(recent.filter(({ id }) => desktopActivity.has(id)).map(({ id }) => [id, desktopActivity.get(id)]));
+  const hidden = displayed.size > 1 ? hiddenRewindIds(desktopRoots(), displayed) : new Set();
   // waiting for the user first, then working, then most recently changed
   const rank = { waiting: 0, working: 1, idle: 2 };
-  return recent.filter(({ id }) => !(desktop.has(id) && rewound.has(id)))
+  return recent.filter(({ id }) => !(desktopActivity.has(id) && hidden.has(id)))
     .sort((a, b) => (a.state === b.state ? b.since - a.since : rank[a.state] - rank[b.state]));
 }
 
